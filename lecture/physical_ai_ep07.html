@@ -1,0 +1,613 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>본 대로 집어! — 카메라 인식 + 로봇팔 연동</title>
+<link href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=Noto+Sans+KR:wght@300;400;500;700;900&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg:       #0A0D16;
+  --surface:  #0F1420;
+  --card:     #141B2D;
+  --border:   #1E2D45;
+  --accent:   #FF4B6E;
+  --accent2:  #FFD700;
+  --accent3:  #00E5A0;
+  --blue:     #4B9EFF;
+  --text:     #F0F4FF;
+  --muted:    #64748B;
+  --muted2:   #8FA3C0;
+}
+
+* { margin:0; padding:0; box-sizing:border-box; }
+
+body {
+  font-family: 'Noto Sans KR', sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 100vh;
+  overflow: hidden;
+  padding: 10px;
+}
+
+/* ── PLAYER SHELL ── */
+.player {
+  width: min(1000px, 100vw);
+  height: min(600px, 96vh);
+  background: var(--surface);
+  border-radius: 18px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-shadow:
+    0 0 0 1px rgba(255,75,110,0.15),
+    0 32px 80px rgba(0,0,0,0.6),
+    0 0 60px rgba(255,75,110,0.06);
+}
+
+/* ── TOP BAR ── */
+.topbar {
+  background: #080B14;
+  padding: 10px 18px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+  border-bottom: 1px solid var(--border);
+}
+.wdot { width:12px; height:12px; border-radius:50%; }
+.wdot.r{background:#FF5F57;} .wdot.y{background:#FFBD2E;} .wdot.g{background:#27C840;}
+.topbar-title {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 12px;
+  color: var(--muted2);
+  flex: 1;
+  text-align: center;
+  letter-spacing: 0.3px;
+}
+.topbar-badge {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10px;
+  color: var(--accent);
+  border: 1px solid rgba(255,75,110,0.4);
+  background: rgba(255,75,110,0.1);
+  padding: 2px 10px;
+  border-radius: 20px;
+}
+.topbar-ep {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10px;
+  color: var(--muted);
+  border: 1px solid var(--border);
+  padding: 2px 10px;
+  border-radius: 20px;
+}
+
+/* ── VOICE BAR ── */
+.voice-bar {
+  background: #0C1020;
+  border-bottom: 1px solid var(--border);
+  padding: 6px 18px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+  min-height: 36px;
+}
+.wave-icon { display:flex; align-items:center; gap:2px; height:18px; }
+.wave-bar  { width:3px; border-radius:2px; background:var(--accent); height:4px; }
+.speaking .wave-bar:nth-child(1){ animation:wav 0.7s ease-in-out infinite 0.0s; }
+.speaking .wave-bar:nth-child(2){ animation:wav 0.7s ease-in-out infinite 0.1s; }
+.speaking .wave-bar:nth-child(3){ animation:wav 0.7s ease-in-out infinite 0.2s; }
+.speaking .wave-bar:nth-child(4){ animation:wav 0.7s ease-in-out infinite 0.12s;}
+.speaking .wave-bar:nth-child(5){ animation:wav 0.7s ease-in-out infinite 0.05s;}
+@keyframes wav { 0%,100%{height:3px} 50%{height:16px} }
+.v-label { font-size:11px; font-weight:600; color:var(--accent); min-width:56px; font-family:'JetBrains Mono',monospace; }
+.v-text  { font-size:12px; color:var(--muted2); flex:1; overflow:hidden; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; line-height:1.5; }
+.speed-wrap { display:flex; gap:5px; flex-shrink:0; }
+.sp-btn {
+  background:transparent; border:1px solid var(--border);
+  color:var(--muted); font-size:10px; font-family:'JetBrains Mono',monospace;
+  padding:2px 7px; border-radius:5px; cursor:pointer; transition:all 0.2s;
+}
+.sp-btn:hover,.sp-btn.on { background:var(--accent); border-color:var(--accent); color:white; }
+
+/* ── STAGE ── */
+.stage {
+  flex: 1;
+  position: relative;
+  overflow: hidden;
+}
+
+.slide {
+  position: absolute; inset: 0;
+  display: flex; flex-direction: column;
+  align-items: center; justify-content: center;
+  padding: 28px 48px;
+  opacity: 0;
+  transform: translateX(50px);
+  transition: opacity 0.4s ease, transform 0.4s ease;
+  pointer-events: none;
+}
+.slide.active { opacity:1; transform:translateX(0); pointer-events:all; }
+.slide.exit   { opacity:0; transform:translateX(-50px); }
+
+/* backgrounds per slide */
+.slide-bg {
+  position: absolute; inset: 0;
+  pointer-events: none;
+  z-index: 0;
+}
+.slide > * { position: relative; z-index: 1; }
+
+/* ── TEXT ELEMENTS ── */
+.ep-tag {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 2.5px;
+  text-transform: uppercase;
+  color: var(--accent);
+  background: rgba(255,75,110,0.12);
+  border: 1px solid rgba(255,75,110,0.3);
+  padding: 4px 14px;
+  border-radius: 20px;
+  margin-bottom: 14px;
+}
+.ep-tag.g { color:var(--accent3); background:rgba(0,229,160,0.1); border-color:rgba(0,229,160,0.3); }
+.ep-tag.b { color:var(--blue); background:rgba(75,158,255,0.1); border-color:rgba(75,158,255,0.3); }
+.ep-tag.y { color:var(--accent2); background:rgba(255,215,0,0.1); border-color:rgba(255,215,0,0.3); }
+
+.slide-h1 {
+  font-family: 'Black Han Sans', sans-serif;
+  font-size: clamp(26px,4vw,48px);
+  line-height: 1.1;
+  text-align: center;
+  letter-spacing: -0.5px;
+  margin-bottom: 10px;
+}
+.slide-h2 {
+  font-family: 'Black Han Sans', sans-serif;
+  font-size: clamp(20px,3vw,34px);
+  line-height: 1.15;
+  text-align: center;
+  color: var(--text);
+  margin-bottom: 16px;
+}
+.slide-sub {
+  font-size: 14px;
+  color: var(--muted2);
+  text-align: center;
+  line-height: 1.75;
+  max-width: 620px;
+  margin-top: 8px;
+}
+
+.hl-red    { color: var(--accent); }
+.hl-green  { color: var(--accent3); }
+.hl-yellow { color: var(--accent2); }
+.hl-blue   { color: var(--blue); }
+
+/* ── BIG EMOJI ── */
+.big-emoji { font-size: 64px; margin-bottom: 14px; text-align:center; display:block; }
+
+/* ── STAT BOXES ── */
+.stat-row { display:flex; gap:14px; margin-top:18px; }
+.stat-box {
+  flex:1; background:var(--card); border:1px solid var(--border);
+  border-radius:14px; padding:14px 10px; text-align:center;
+}
+.stat-num {
+  font-family:'Black Han Sans',sans-serif;
+  font-size:28px; color:var(--accent); line-height:1;
+}
+.stat-num.g { color:var(--accent3); }
+.stat-num.b { color:var(--blue); }
+.stat-num.y { color:var(--accent2); }
+.stat-label { font-size:11px; color:var(--muted); margin-top:5px; }
+
+/* ── MEME BOX ── */
+.meme-box {
+  background: rgba(255,75,110,0.08);
+  border: 2px solid rgba(255,75,110,0.35);
+  border-radius: 16px;
+  padding: 16px 22px;
+  margin: 12px 0;
+  max-width: 680px;
+  width: 100%;
+  text-align: center;
+}
+.meme-label {
+  font-family:'JetBrains Mono',monospace;
+  font-size:10px; font-weight:700;
+  letter-spacing:2px; text-transform:uppercase;
+  color:var(--accent); margin-bottom:8px;
+}
+.meme-text {
+  font-family:'Black Han Sans',sans-serif;
+  font-size:18px; line-height:1.4;
+  color: var(--text);
+}
+
+/* ── GRID CARDS ── */
+.g2 { display:grid; grid-template-columns:1fr 1fr; gap:12px; width:100%; max-width:700px; }
+.g3 { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; width:100%; max-width:740px; }
+.g4 { display:grid; grid-template-columns:repeat(4,1fr); gap:9px; width:100%; max-width:740px; }
+
+.kcard {
+  background:var(--card); border:1px solid var(--border);
+  border-radius:14px; padding:14px 12px; text-align:center;
+  transition:border-color 0.25s;
+}
+.kcard:hover { border-color:var(--accent); }
+.kcard-icon { font-size:28px; margin-bottom:8px; }
+.kcard-title { font-size:13px; font-weight:700; color:var(--text); margin-bottom:4px; }
+.kcard-desc  { font-size:11.5px; color:var(--muted2); line-height:1.55; }
+
+.kcard.red    { border-color:rgba(255,75,110,0.3); }
+.kcard.green  { border-color:rgba(0,229,160,0.3); }
+.kcard.blue   { border-color:rgba(75,158,255,0.3); }
+.kcard.yellow { border-color:rgba(255,215,0,0.3); }
+
+/* ── EQUATION / CODE BOX ── */
+.eq-box {
+  background: #080B14;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 16px 22px;
+  width: 100%; max-width: 680px;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 13.5px;
+  line-height: 2;
+  color: #a8b8d8;
+  margin: 10px 0;
+}
+.eq-box .kw  { color:#A78BFA; font-weight:700; }
+.eq-box .fn  { color:#38BDF8; }
+.eq-box .str { color:var(--accent3); }
+.eq-box .cm  { color:#334966; font-style:italic; }
+.eq-box .num { color:var(--accent2); }
+.eq-box .hi  { color:var(--accent); font-weight:700; }
+.eq-hdr {
+  background:#0C1020; border-bottom:1px solid var(--border);
+  padding:8px 22px; margin:-16px -22px 12px;
+  border-radius:14px 14px 0 0;
+  display:flex; align-items:center; gap:8px;
+}
+.eq-hdr-dots { display:flex; gap:5px; }
+.ehd { width:10px; height:10px; border-radius:50%; }
+.ehd.r{background:#FF5F57;} .ehd.y{background:#FFBD2E;} .ehd.g{background:#27C840;}
+.eq-lang { font-size:11px; color:var(--blue); font-weight:700; margin-left:6px; }
+
+/* ── TIMELINE ── */
+.timeline { width:100%; max-width:680px; }
+.tl-item { display:flex; gap:14px; margin-bottom:14px; align-items:flex-start; }
+.tl-step {
+  min-width:36px; height:36px; border-radius:10px;
+  background:var(--accent); display:flex; align-items:center; justify-content:center;
+  font-family:'Black Han Sans',sans-serif; font-size:14px; color:white;
+  flex-shrink:0;
+}
+.tl-step.g { background:var(--accent3); color:#0A0D16; }
+.tl-step.b { background:var(--blue); }
+.tl-step.y { background:var(--accent2); color:#0A0D16; }
+.tl-content { }
+.tl-title { font-size:14px; font-weight:700; color:var(--text); margin-bottom:3px; }
+.tl-desc  { font-size:12px; color:var(--muted2); line-height:1.55; }
+
+/* ── PROGRESS BAR VISUAL ── */
+.learn-bars { width:100%; max-width:660px; }
+.lbar-item { margin-bottom:12px; }
+.lbar-label { display:flex; justify-content:space-between; font-size:12px; margin-bottom:5px; }
+.lbar-name  { color:var(--text); font-weight:600; }
+.lbar-val   { color:var(--muted2); font-family:'JetBrains Mono',monospace; }
+.lbar-track { background:var(--border); border-radius:4px; height:8px; overflow:hidden; }
+.lbar-fill  { height:100%; border-radius:4px; }
+
+/* ── COMPARE TABLE ── */
+table.ctable {
+  width:100%; max-width:660px;
+  border-collapse:separate; border-spacing:0;
+  font-size:12.5px; border-radius:14px; overflow:hidden;
+  border:1px solid var(--border);
+}
+table.ctable th {
+  background:rgba(255,75,110,0.2); color:var(--accent);
+  padding:9px 14px; text-align:left;
+  font-family:'JetBrains Mono',monospace; font-size:11px; font-weight:700;
+  border-bottom:1px solid var(--border);
+}
+table.ctable td {
+  border-bottom:1px solid rgba(30,45,69,0.6);
+  padding:9px 14px; color:var(--muted2);
+  background:var(--card);
+}
+table.ctable tr:nth-child(even) td { background:#10151F; }
+table.ctable tr:last-child td { border-bottom:none; }
+
+/* ── BADGE CHIPS ── */
+.chip-row { display:flex; gap:7px; flex-wrap:wrap; justify-content:center; margin-top:12px; }
+.chip {
+  font-family:'JetBrains Mono',monospace; font-size:11.5px; font-weight:700;
+  padding:4px 13px; border-radius:7px;
+}
+.chip.r { background:rgba(255,75,110,0.15); color:var(--accent);  border:1px solid rgba(255,75,110,0.3); }
+.chip.g { background:rgba(0,229,160,0.12);  color:var(--accent3); border:1px solid rgba(0,229,160,0.3); }
+.chip.b { background:rgba(75,158,255,0.12); color:var(--blue);    border:1px solid rgba(75,158,255,0.3); }
+.chip.y { background:rgba(255,215,0,0.12);  color:var(--accent2); border:1px solid rgba(255,215,0,0.3); }
+
+/* ── CTA BOX ── */
+.cta-box {
+  background:linear-gradient(135deg,rgba(255,75,110,0.15) 0%,rgba(75,158,255,0.1) 100%);
+  border:1.5px solid rgba(255,75,110,0.35);
+  border-radius:18px;
+  padding:20px 28px;
+  width:100%; max-width:640px;
+  text-align:center;
+  margin-top:14px;
+}
+.cta-title { font-family:'Black Han Sans',sans-serif; font-size:20px; margin-bottom:8px; }
+.cta-desc  { font-size:13px; color:var(--muted2); line-height:1.65; }
+.cta-tags  { display:flex; gap:7px; justify-content:center; flex-wrap:wrap; margin-top:12px; }
+.cta-tag {
+  font-size:12px; font-weight:700;
+  background:rgba(255,255,255,0.07);
+  border:1px solid rgba(255,255,255,0.15);
+  color:var(--muted2); padding:4px 12px; border-radius:20px;
+}
+
+/* ── CHECK LIST ── */
+.check-list { width:100%; max-width:640px; }
+.ci {
+  display:flex; align-items:center; gap:12px;
+  padding:9px 0; border-bottom:1px solid var(--border);
+  font-size:13.5px; color:var(--muted2);
+}
+.ci:last-child { border-bottom:none; }
+.chk {
+  width:24px; height:24px; border-radius:7px;
+  background:rgba(0,229,160,0.15); border:1.5px solid var(--accent3);
+  color:var(--accent3); font-size:13px; font-weight:700;
+  display:flex; align-items:center; justify-content:center; flex-shrink:0;
+}
+
+/* ── CONTROLS ── */
+.controls {
+  background:#080B14;
+  border-top:1px solid var(--border);
+  padding:10px 18px 12px;
+  flex-shrink:0;
+}
+.prog-track {
+  background:var(--border); border-radius:10px; height:5px;
+  cursor:pointer; margin-bottom:11px; position:relative;
+}
+.prog-fill {
+  height:100%; border-radius:10px;
+  background:linear-gradient(90deg,var(--accent),#FF8A80);
+  position:relative; transition:width 0.8s linear;
+}
+.prog-fill::after {
+  content:''; position:absolute;
+  right:-7px; top:50%; transform:translateY(-50%);
+  width:14px; height:14px; border-radius:50%;
+  background:white; border:2.5px solid var(--accent);
+  box-shadow:0 0 10px rgba(255,75,110,0.5);
+}
+.ctrl-row { display:flex; align-items:center; gap:9px; }
+.btn {
+  border-radius:9px; font-family:'Noto Sans KR',sans-serif;
+  font-size:12.5px; cursor:pointer;
+  display:flex; align-items:center; gap:5px;
+  padding:6px 13px; transition:all 0.2s;
+  border:1px solid var(--border); background:var(--card);
+  color:var(--muted2); font-weight:600;
+}
+.btn:hover { border-color:var(--accent); color:var(--accent); background:rgba(255,75,110,0.08); }
+.btn.primary {
+  background:var(--accent); border-color:var(--accent);
+  color:white; font-weight:700; padding:6px 20px;
+  box-shadow:0 4px 16px rgba(255,75,110,0.4);
+}
+.btn.primary:hover { background:#e03a5c; box-shadow:0 6px 20px rgba(255,75,110,0.5); transform:translateY(-1px); }
+.btn.mute { padding:6px 11px; }
+.time-disp {
+  font-family:'JetBrains Mono',monospace; font-size:12px;
+  color:var(--muted); margin-left:auto;
+  background:var(--card); border:1px solid var(--border);
+  padding:4px 10px; border-radius:7px;
+}
+.ch-dots { display:flex; gap:5px; margin-left:6px; }
+.ch-dot {
+  height:7px; background:var(--border); cursor:pointer;
+  border-radius:4px; transition:all 0.2s; width:7px;
+}
+.ch-dot.active { background:var(--accent); width:18px; box-shadow:0 0 6px rgba(255,75,110,0.5); }
+.ch-dot:hover  { background:var(--muted); }
+.slide-ct {
+  font-family:'JetBrains Mono',monospace; font-size:10px;
+  color:var(--muted); background:var(--card);
+  border:1px solid var(--border); padding:3px 8px; border-radius:5px;
+}
+</style>
+</head>
+<body>
+<div class="player">
+  <div class="topbar">
+    <div class="wdot r"></div><div class="wdot y"></div><div class="wdot g"></div>
+    <div class="topbar-title">🔗 7회차 · 본 대로 집어! — 카메라 인식 + 로봇팔 연동</div>
+    <div class="topbar-ep">EP.07</div>
+    <div class="topbar-badge">5 MIN</div>
+  </div>
+  <div class="voice-bar">
+    <div class="wave-icon" id="waveIcon"><div class="wave-bar"></div><div class="wave-bar"></div><div class="wave-bar"></div><div class="wave-bar"></div><div class="wave-bar"></div></div>
+    <span class="v-label" id="vLabel">🎙 대기</span>
+    <span class="v-text" id="vText">▶ 재생을 눌러 나레이션과 함께 시작하세요</span>
+    <div class="speed-wrap">
+      <span style="font-size:10px;color:var(--muted)">속도</span>
+      <button class="sp-btn" onclick="setRate(0.85)">0.85x</button>
+      <button class="sp-btn on" onclick="setRate(1.0)">1.0x</button>
+      <button class="sp-btn" onclick="setRate(1.2)">1.2x</button>
+    </div>
+  </div>
+  <div class="stage" id="stage">
+    <div class="slide active" data-dur="30">
+      <div class="slide-bg" style="background:radial-gradient(ellipse at 30% 50%,rgba(75,158,255,0.16) 0%,transparent 60%),radial-gradient(ellipse at 75% 30%,rgba(0,229,160,0.08) 0%,transparent 55%)"></div>
+      <span class="big-emoji">🔗</span>
+      <div class="ep-tag b">한국폴리텍대학 · 피지컬 AI 시리즈 EP.07</div>
+      <div class="slide-h1"><span class="hl-blue">"본 대로</span> 집어!"</div>
+      <div class="slide-h1" style="font-size:clamp(16px,2.2vw,26px);color:var(--muted2);font-family:'Noto Sans KR',sans-serif;font-weight:700;margin-top:4px">카메라 인식 + 로봇팔 연동</div>
+      <div class="meme-box" style="margin-top:16px;border-color:rgba(75,158,255,0.35);background:rgba(75,158,255,0.08)">
+        <div class="meme-label" style="color:var(--blue)">🤖 오늘의 미션</div>
+        <div class="meme-text">카메라로 위치를 찾고 →<br>로봇팔이 <span class="hl-blue">그 자리로 가서 집는다!</span></div>
+      </div>
+    </div>
+
+    <div class="slide" data-dur="28">
+      <div class="slide-bg" style="background:radial-gradient(ellipse at 20% 60%,rgba(255,75,110,0.09) 0%,transparent 55%)"></div>
+      <div class="ep-tag">Scene 01 · 남은 문제</div>
+      <div class="slide-h2">화면 위치로는 <span class="hl-red">집을 수 없다</span> 🚫</div>
+      <table class="ctable" style="margin-top:10px">
+        <tr><th>가진 것</th><th>필요한 것</th></tr>
+        <tr><td>화면 속 위치 (2D)</td><td>실제 공간 좌표 (3D)</td></tr>
+        <tr><td>"오른쪽 위에 컵"</td><td>"x=0.5, y=0.1, z=0.65"</td></tr>
+      </table>
+      <div class="slide-sub">로봇팔은 <span class="hl-red">진짜 공간의 좌표</span>를 알아야 팔을 뻗을 수 있습니다.</div>
+    </div>
+
+    <div class="slide" data-dur="30">
+      <div class="slide-bg" style="background:radial-gradient(ellipse at 70% 40%,rgba(255,215,0,0.1) 0%,transparent 55%)"></div>
+      <div class="ep-tag y">Scene 02 · ArUco 마커</div>
+      <div class="slide-h2"><span class="hl-yellow">아루코 마커</span> — QR코드의 사촌 🏁</div>
+      <div class="g2" style="margin-top:8px">
+        <div class="kcard yellow"><div class="kcard-icon">🔲</div><div class="kcard-title">흑백 격자 표식</div><div class="kcard-desc">물체에 붙이는 작은 마커</div></div>
+        <div class="kcard green"><div class="kcard-icon">📐</div><div class="kcard-title">위치+방향 계산</div><div class="kcard-desc">카메라가 보기만 하면 3D 위치를 알아냄</div></div>
+      </div>
+      <div class="slide-sub"><span class="hl-yellow">OpenCV</span>에 이미 들어 있는 기능 — 가져다 쓰기만 하면 됩니다!</div>
+    </div>
+
+    <div class="slide" data-dur="30">
+      <div class="slide-bg" style="background:radial-gradient(ellipse at 50% 30%,rgba(0,229,160,0.1) 0%,transparent 55%)"></div>
+      <div class="ep-tag g">Scene 03 · 마커 인식 코드</div>
+      <div class="slide-h2"><span class="hl-green">포즈 추정</span> — 위치 + 회전 📍</div>
+      <div class="eq-box">
+        <div class="eq-hdr"><div class="eq-hdr-dots"><div class="ehd r"></div><div class="ehd y"></div><div class="ehd g"></div></div><span class="eq-lang">Python — ArUco 포즈 추정</span></div>
+        corners, ids, _ = <span class="fn">detectMarkers</span>(frame, aruco_dict)<br>
+        rvec, <span class="hi">tvec</span>, _ = <span class="fn">estimatePoseSingleMarkers</span>(corners, ...)<br>
+        <span class="cm"># tvec = 마커의 3D 위치 (x, y, z)</span><br>
+        <span class="cm"># rvec = 마커가 얼마나 회전했는지</span>
+      </div>
+      <div class="slide-sub">이제 물체가 <span class="hl-green">현실 공간의 어디</span>에 있는지 숫자로 정확히 알게 됐습니다!</div>
+    </div>
+
+    <div class="slide" data-dur="30">
+      <div class="slide-bg" style="background:radial-gradient(ellipse at 30% 40%,rgba(255,75,110,0.09) 0%,transparent 55%)"></div>
+      <div class="ep-tag">Scene 04 · 좌표 변환</div>
+      <div class="slide-h2">카메라 좌표 → <span class="hl-red">로봇 좌표</span> 🔄</div>
+      <div class="meme-box">
+        <div class="meme-text" style="font-size:15px">카메라가 보는 기준 ≠ 로봇팔이 쓰는 기준<br>→ <span class="hl-red">좌표 변환(캘리브레이션)</span>으로 맞춘다</div>
+      </div>
+      <div class="slide-sub">복잡해 보이지만 걱정 NO! 이 과정에선 <span class="hl-red">미리 맞춰 둔 변환 값</span>을 제공 — 함수만 호출하면 됩니다.</div>
+    </div>
+
+    <div class="slide" data-dur="30">
+      <div class="slide-bg" style="background:radial-gradient(ellipse at 70% 50%,rgba(75,158,255,0.1) 0%,transparent 55%)"></div>
+      <div class="ep-tag b">Scene 05 · 연동 흐름</div>
+      <div class="slide-h2">세 단계로 <span class="hl-blue">하나가 되다</span> 🔗</div>
+      <div class="timeline" style="margin-top:6px">
+        <div class="tl-item"><div class="tl-step b">1</div><div class="tl-content"><div class="tl-title">카메라가 마커 인식</div><div class="tl-desc">물체의 위치를 찾는다</div></div></div>
+        <div class="tl-item"><div class="tl-step y">2</div><div class="tl-content"><div class="tl-title">로봇 좌표로 변환</div><div class="tl-desc">팔이 이해하는 좌표로</div></div></div>
+        <div class="tl-item"><div class="tl-step g">3</div><div class="tl-content"><div class="tl-title">픽 앤 플레이스 실행</div><div class="tl-desc">5회차 함수에 좌표 전달 → 집기!</div></div></div>
+      </div>
+    </div>
+
+    <div class="slide" data-dur="28">
+      <div class="slide-bg" style="background:radial-gradient(ellipse at 30% 40%,rgba(0,229,160,0.1) 0%,transparent 55%)"></div>
+      <div class="ep-tag g">Scene 06 · ROS 이야기</div>
+      <div class="slide-h2">부품들이 <span class="hl-green">메시지</span>를 주고받다 📡</div>
+      <div class="meme-box" style="border-color:rgba(0,229,160,0.35);background:rgba(0,229,160,0.07)">
+        <div class="meme-text" style="font-size:15px">카메라 → <span class="hl-green">'토픽'</span>이라는 통로 → 로봇팔<br>여러 부품이 협력하는 로봇 운영체제 <span class="hl-green">ROS</span></div>
+      </div>
+      <div class="slide-sub">지금은 원리만! 부품들이 <span class="hl-green">메시지를 주고받으며 하나의 시스템</span>으로 협력한다는 것.</div>
+    </div>
+
+    <div class="slide" data-dur="28">
+      <div class="slide-bg" style="background:radial-gradient(ellipse at 50% 30%,rgba(255,215,0,0.09) 0%,transparent 55%)"></div>
+      <div class="ep-tag y">Scene 07 · 완성 데모</div>
+      <div class="slide-h2">진짜 <span class="hl-yellow">'보고 집는'</span> 로봇! 🎉</div>
+      <div class="g3" style="margin-top:8px">
+        <div class="kcard"><div class="kcard-icon">🎲</div><div class="kcard-title">큐브 아무 데나</div><div class="kcard-desc">마커 붙은 큐브를 테이블에</div></div>
+        <div class="kcard yellow"><div class="kcard-icon">📷</div><div class="kcard-title">카메라가 찾고</div><div class="kcard-desc">위치를 자동 인식</div></div>
+        <div class="kcard green"><div class="kcard-icon">🦾</div><div class="kcard-title">로봇이 집는다</div><div class="kcard-desc">위치 안 알려줘도 OK!</div></div>
+      </div>
+      <div class="slide-sub">큐브를 옮겨 놓아도 로봇이 <span class="hl-yellow">새 위치를 스스로 찾아</span> 집습니다!</div>
+    </div>
+
+    <div class="slide" data-dur="26">
+      <div class="slide-bg" style="background:radial-gradient(ellipse at 30% 50%,rgba(75,158,255,0.1) 0%,transparent 55%)"></div>
+      <div class="ep-tag b">Scene 08 · 정리</div>
+      <div class="slide-h2"><span class="hl-blue">인식 + 행동</span>이 만나다 🤝</div>
+      <div class="chip-row" style="margin-top:14px"><div class="chip r">6회차 보는 능력</div><div class="chip g">+ 5회차 집는 능력</div><div class="chip b">= 피지컬 AI!</div></div>
+      <div class="meme-box" style="margin-top:14px;border-color:rgba(75,158,255,0.35);background:rgba(75,158,255,0.07)">
+        <div class="meme-text" style="font-size:15px">따로 배운 조각들이 <span class="hl-blue">하나의 시스템</span>으로 합쳐졌다! 🧩</div>
+      </div>
+    </div>
+
+    <div class="slide" data-dur="26">
+      <div class="slide-bg" style="background:radial-gradient(ellipse at 50% 50%,rgba(167,139,250,0.15) 0%,transparent 55%),radial-gradient(ellipse at 20% 20%,rgba(75,158,255,0.07) 0%,transparent 45%)"></div>
+      <span class="big-emoji">🗣️</span>
+      <div class="slide-h2">마지막 시간에는</div>
+      <div class="cta-box" style="border-color:rgba(167,139,250,0.4);background:linear-gradient(135deg,rgba(167,139,250,0.16) 0%,rgba(75,158,255,0.1) 100%)">
+        <div class="cta-title">EP.08 "말로 시키면 척!"</div>
+        <div class="cta-desc">LLM을 연동해 <span style="color:#A78BFA">말 한마디로 로봇 제어</span><br>1~7회차 통합 — 나만의 데모 완성! 🚀</div>
+      </div>
+      <div style="font-size:14px;color:var(--muted2);margin-top:14px">그럼 마지막 시간에 만나요! 🙌</div>
+    </div>
+  </div>
+  <div class="controls">
+    <div class="prog-track" id="progTrack"><div class="prog-fill" id="progFill" style="width:0%"></div></div>
+    <div class="ctrl-row">
+      <button class="btn primary" id="playBtn" onclick="togglePlay()">▶ 재생</button>
+      <button class="btn" onclick="prevSlide()">◀</button>
+      <button class="btn" onclick="nextSlide()">▶</button>
+      <button class="btn mute" id="muteBtn" onclick="toggleMute()">🔊</button>
+      <div class="ch-dots" id="chDots"></div>
+      <div class="time-disp" id="timDisp">00:00 / 05:00</div>
+      <div class="slide-ct" id="slideCt">01 / 10</div>
+    </div>
+  </div>
+</div>
+
+<script>
+const narrations = ["한국폴리텍대학 학생 여러분, 안녕하세요! 피지컬 AI 강의 7회차, ‘본 대로 집어!’ 시간입니다. 지난 시간에 로봇이 물체를 보는 법을 배웠다면, 오늘은 그 본 것을 실제로 집는 데까지 연결합니다. 카메라로 물체의 위치를 알아내고, 그 좌표를 로봇팔에 전달해서, 드디어 보고 집는 하나의 흐름을 완성해 보겠습니다.","지난 시간에 남은 숙제가 있었죠. 욜로는 물체가 화면 어디에 있는지는 알려주지만, 실제 공간의 3차원 좌표는 모릅니다. 로봇팔은 화면 속 위치가 아니라 진짜 공간의 좌표를 알아야 팔을 뻗을 수 있어요. 그래서 오늘은 물체의 정확한 위치를 알아내는 아주 똑똑한 방법을 씁니다.","그 방법이 바로 아루코 마커입니다. 아루코 마커는 흑백 격자무늬로 된, 큐알코드처럼 생긴 작은 표식이에요. 이 마커를 물체에 붙여 두면, 카메라가 마커를 보는 것만으로 그 물체가 어디에, 어떤 방향으로 놓여 있는지 정확히 계산할 수 있습니다. 오픈씨브이라는 라이브러리에 이 기능이 이미 들어 있어서, 우리는 가져다 쓰기만 하면 됩니다.","코드를 볼까요? 오픈씨브이의 아루코 기능으로 카메라 영상에서 마커를 찾으면, 마커의 3차원 위치와 회전 정보를 돌려줍니다. 이걸 포즈 추정이라고 부릅니다. 위치는 엑스, 와이, 제트 좌표로, 방향은 얼마나 돌아가 있는지로 나오죠. 이제 우리는 물체가 현실 공간의 어디에 있는지 숫자로 정확히 알게 된 겁니다.","그런데 한 가지 더 있습니다. 카메라가 보는 좌표와 로봇팔이 쓰는 좌표는 기준점이 다릅니다. 카메라 입장에서 본 위치를, 로봇 입장에서의 위치로 바꿔 줘야 하죠. 이 변환 과정을 좌표 변환 또는 캘리브레이션이라고 합니다. 복잡해 보이지만, 이번 과정에서는 미리 맞춰 둔 변환 값을 제공하니, 여러분은 마커 위치를 로봇 좌표로 바꾸는 함수를 호출만 하면 됩니다.","이제 전체 흐름을 이어 봅시다. 첫째, 카메라가 마커를 인식해 물체의 위치를 찾습니다. 둘째, 그 위치를 로봇 좌표로 변환합니다. 셋째, 그 좌표를 5회차에서 만든 픽 앤 플레이스 함수에 넣어 줍니다. 그러면 로봇팔이 카메라가 본 바로 그 위치로 가서 물체를 집습니다. 보고, 위치 계산, 집기, 이 세 단계가 하나로 연결되는 순간입니다.","이렇게 카메라와 로봇처럼 여러 부품이 정보를 주고받을 때, 현장에서는 로스라는 로봇 운영체제를 자주 씁니다. 카메라가 알아낸 위치를 토픽이라는 통로로 보내면, 로봇팔이 그걸 받아 움직이는 식이죠. 지금은 원리만 이해하면 됩니다. 부품들이 메시지를 주고받으며 하나의 시스템으로 협력한다는 것을요.","자, 이제 실행해 봅시다. 테이블 위에 마커를 붙인 큐브를 아무 데나 놓습니다. 프로그램을 실행하면, 카메라가 큐브를 찾아 위치를 알아내고, 로봇팔이 그 위치로 이동해 큐브를 집어 옮깁니다. 큐브를 다른 자리로 옮겨 놓아도, 로봇이 알아서 새 위치를 찾아 집죠. 우리가 위치를 미리 알려주지 않아도 되는 겁니다. 진짜 보고 집는 로봇이 완성됐습니다.","오늘 우리는 인식과 행동을 하나로 연결했습니다. 6회차의 보는 능력과 5회차의 집는 능력이 만나, 비로소 피지컬 AI의 인식-판단-행동 흐름이 눈앞에서 돌아가기 시작한 거죠. 각각 배웠던 조각들이 하나의 시스템으로 합쳐지는 걸 직접 확인했습니다.","이제 마지막 한 조각만 남았습니다. 바로 판단, 그리고 사람과의 소통이죠. 다음 8회차에서는 거대 언어모델, LLM을 연동해서, 말 한마디로 로봇에게 일을 시키는 방법을 배웁니다. 지금까지 만든 모든 걸 하나로 합쳐 나만의 데모를 완성하게 됩니다. 그럼 마지막 시간에 만나요!"];
+const slides   = document.querySelectorAll('.slide');
+const durations= Array.from(slides).map(s=>+s.dataset.dur);
+const TOTAL    = durations.reduce((a,b)=>a+b,0);
+let cur=0, playing=false, muted=false, elapsed=0, slideElapsed=0, ticker=null, speechRate=1.0, ttsOK=false;
+function fmt(s){ return String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0'); }
+function initTTS(){ if(!('speechSynthesis' in window)){ document.getElementById('vLabel').textContent='❌ 미지원'; return; } ttsOK=true; speechSynthesis.getVoices(); if(speechSynthesis.onvoiceschanged!==undefined) speechSynthesis.onvoiceschanged=()=>speechSynthesis.getVoices(); }
+function koVoice(){ const vs=speechSynthesis.getVoices(); return vs.find(v=>v.lang==='ko-KR')||vs.find(v=>v.lang.startsWith('ko'))||vs[0]||null; }
+function speak(txt){ if(!ttsOK||muted) return; speechSynthesis.cancel(); const u=new SpeechSynthesisUtterance(txt); const v=koVoice(); if(v) u.voice=v; u.lang='ko-KR'; u.rate=speechRate; u.pitch=1.05; u.volume=1; u.onstart=()=>{ document.getElementById('waveIcon').classList.add('speaking'); document.getElementById('vLabel').textContent='🎙 나레이션'; }; u.onend=u.onerror=()=>{ document.getElementById('waveIcon').classList.remove('speaking'); document.getElementById('vLabel').textContent='✅ 완료'; }; speechSynthesis.speak(u); }
+function stopSpeech(){ if(ttsOK) speechSynthesis.cancel(); document.getElementById('waveIcon').classList.remove('speaking'); document.getElementById('vLabel').textContent='⏸ 정지'; }
+function setRate(r){ speechRate=r; document.querySelectorAll('.sp-btn').forEach(b=>b.classList.toggle('on',parseFloat(b.textContent)===r)); if(ttsOK&&playing) speak(narrations[cur]); }
+function toggleMute(){ muted=!muted; document.getElementById('muteBtn').textContent=muted?'🔇':'🔊'; if(muted) stopSpeech(); else if(playing) speak(narrations[cur]); }
+const dotsEl=document.getElementById('chDots');
+slides.forEach((_,i)=>{ const d=document.createElement('div'); d.className='ch-dot'+(i===0?' active':''); d.onclick=()=>goTo(i); dotsEl.appendChild(d); });
+function goTo(idx){ slides[cur].classList.remove('active'); slides[cur].classList.add('exit'); setTimeout(()=>slides[cur].classList.remove('exit'),400); cur=idx; slides[cur].classList.add('active'); document.querySelectorAll('.ch-dot').forEach((d,i)=>d.classList.toggle('active',i===cur)); document.getElementById('vText').textContent=narrations[cur]; document.getElementById('slideCt').textContent=String(cur+1).padStart(2,'0')+' / '+String(slides.length).padStart(2,'0'); elapsed=durations.slice(0,cur).reduce((a,b)=>a+b,0); slideElapsed=0; updateProg(); if(playing) speak(narrations[cur]); }
+function nextSlide(){ if(cur<slides.length-1) goTo(cur+1); }
+function prevSlide(){ if(cur>0) goTo(cur-1); }
+function updateProg(){ document.getElementById('progFill').style.width=(elapsed/TOTAL*100)+'%'; document.getElementById('timDisp').textContent=fmt(Math.min(elapsed,TOTAL))+' / '+fmt(TOTAL); }
+function tick(){ elapsed++; slideElapsed++; updateProg(); if(elapsed>=TOTAL){ stopPlay(); return; } if(slideElapsed>=durations[cur]){ if(cur<slides.length-1) nextSlide(); else stopPlay(); } }
+function togglePlay(){ playing?stopPlay():startPlay(); }
+function startPlay(){ playing=true; document.getElementById('playBtn').textContent='⏸ 일시정지'; document.getElementById('vText').textContent=narrations[cur]; speak(narrations[cur]); ticker=setInterval(tick,1000); }
+function stopPlay(){ playing=false; document.getElementById('playBtn').textContent='▶ 재생'; stopSpeech(); clearInterval(ticker); }
+document.getElementById('progTrack').addEventListener('click',function(e){ const pct=e.offsetX/this.offsetWidth; const tgt=Math.floor(pct*TOTAL); elapsed=tgt; let acc=0; for(let i=0;i<durations.length;i++){ if(acc+durations[i]>tgt){ slideElapsed=tgt-acc; if(i!==cur) goTo(i); break; } acc+=durations[i]; } updateProg(); });
+initTTS(); updateProg(); document.getElementById('vText').textContent=narrations[0];
+</script>
+</body>
+</html>

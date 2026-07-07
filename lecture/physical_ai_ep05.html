@@ -1,0 +1,620 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>물건을 집어 옮겨라 — 로봇팔로 간단 픽 앤 플레이스</title>
+<link href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=Noto+Sans+KR:wght@300;400;500;700;900&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg:       #0A0D16;
+  --surface:  #0F1420;
+  --card:     #141B2D;
+  --border:   #1E2D45;
+  --accent:   #FF4B6E;
+  --accent2:  #FFD700;
+  --accent3:  #00E5A0;
+  --blue:     #4B9EFF;
+  --text:     #F0F4FF;
+  --muted:    #64748B;
+  --muted2:   #8FA3C0;
+}
+
+* { margin:0; padding:0; box-sizing:border-box; }
+
+body {
+  font-family: 'Noto Sans KR', sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 100vh;
+  overflow: hidden;
+  padding: 10px;
+}
+
+/* ── PLAYER SHELL ── */
+.player {
+  width: min(1000px, 100vw);
+  height: min(600px, 96vh);
+  background: var(--surface);
+  border-radius: 18px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-shadow:
+    0 0 0 1px rgba(255,75,110,0.15),
+    0 32px 80px rgba(0,0,0,0.6),
+    0 0 60px rgba(255,75,110,0.06);
+}
+
+/* ── TOP BAR ── */
+.topbar {
+  background: #080B14;
+  padding: 10px 18px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+  border-bottom: 1px solid var(--border);
+}
+.wdot { width:12px; height:12px; border-radius:50%; }
+.wdot.r{background:#FF5F57;} .wdot.y{background:#FFBD2E;} .wdot.g{background:#27C840;}
+.topbar-title {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 12px;
+  color: var(--muted2);
+  flex: 1;
+  text-align: center;
+  letter-spacing: 0.3px;
+}
+.topbar-badge {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10px;
+  color: var(--accent);
+  border: 1px solid rgba(255,75,110,0.4);
+  background: rgba(255,75,110,0.1);
+  padding: 2px 10px;
+  border-radius: 20px;
+}
+.topbar-ep {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10px;
+  color: var(--muted);
+  border: 1px solid var(--border);
+  padding: 2px 10px;
+  border-radius: 20px;
+}
+
+/* ── VOICE BAR ── */
+.voice-bar {
+  background: #0C1020;
+  border-bottom: 1px solid var(--border);
+  padding: 6px 18px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+  min-height: 36px;
+}
+.wave-icon { display:flex; align-items:center; gap:2px; height:18px; }
+.wave-bar  { width:3px; border-radius:2px; background:var(--accent); height:4px; }
+.speaking .wave-bar:nth-child(1){ animation:wav 0.7s ease-in-out infinite 0.0s; }
+.speaking .wave-bar:nth-child(2){ animation:wav 0.7s ease-in-out infinite 0.1s; }
+.speaking .wave-bar:nth-child(3){ animation:wav 0.7s ease-in-out infinite 0.2s; }
+.speaking .wave-bar:nth-child(4){ animation:wav 0.7s ease-in-out infinite 0.12s;}
+.speaking .wave-bar:nth-child(5){ animation:wav 0.7s ease-in-out infinite 0.05s;}
+@keyframes wav { 0%,100%{height:3px} 50%{height:16px} }
+.v-label { font-size:11px; font-weight:600; color:var(--accent); min-width:56px; font-family:'JetBrains Mono',monospace; }
+.v-text  { font-size:12px; color:var(--muted2); flex:1; overflow:hidden; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; line-height:1.5; }
+.speed-wrap { display:flex; gap:5px; flex-shrink:0; }
+.sp-btn {
+  background:transparent; border:1px solid var(--border);
+  color:var(--muted); font-size:10px; font-family:'JetBrains Mono',monospace;
+  padding:2px 7px; border-radius:5px; cursor:pointer; transition:all 0.2s;
+}
+.sp-btn:hover,.sp-btn.on { background:var(--accent); border-color:var(--accent); color:white; }
+
+/* ── STAGE ── */
+.stage {
+  flex: 1;
+  position: relative;
+  overflow: hidden;
+}
+
+.slide {
+  position: absolute; inset: 0;
+  display: flex; flex-direction: column;
+  align-items: center; justify-content: center;
+  padding: 28px 48px;
+  opacity: 0;
+  transform: translateX(50px);
+  transition: opacity 0.4s ease, transform 0.4s ease;
+  pointer-events: none;
+}
+.slide.active { opacity:1; transform:translateX(0); pointer-events:all; }
+.slide.exit   { opacity:0; transform:translateX(-50px); }
+
+/* backgrounds per slide */
+.slide-bg {
+  position: absolute; inset: 0;
+  pointer-events: none;
+  z-index: 0;
+}
+.slide > * { position: relative; z-index: 1; }
+
+/* ── TEXT ELEMENTS ── */
+.ep-tag {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 2.5px;
+  text-transform: uppercase;
+  color: var(--accent);
+  background: rgba(255,75,110,0.12);
+  border: 1px solid rgba(255,75,110,0.3);
+  padding: 4px 14px;
+  border-radius: 20px;
+  margin-bottom: 14px;
+}
+.ep-tag.g { color:var(--accent3); background:rgba(0,229,160,0.1); border-color:rgba(0,229,160,0.3); }
+.ep-tag.b { color:var(--blue); background:rgba(75,158,255,0.1); border-color:rgba(75,158,255,0.3); }
+.ep-tag.y { color:var(--accent2); background:rgba(255,215,0,0.1); border-color:rgba(255,215,0,0.3); }
+
+.slide-h1 {
+  font-family: 'Black Han Sans', sans-serif;
+  font-size: clamp(26px,4vw,48px);
+  line-height: 1.1;
+  text-align: center;
+  letter-spacing: -0.5px;
+  margin-bottom: 10px;
+}
+.slide-h2 {
+  font-family: 'Black Han Sans', sans-serif;
+  font-size: clamp(20px,3vw,34px);
+  line-height: 1.15;
+  text-align: center;
+  color: var(--text);
+  margin-bottom: 16px;
+}
+.slide-sub {
+  font-size: 14px;
+  color: var(--muted2);
+  text-align: center;
+  line-height: 1.75;
+  max-width: 620px;
+  margin-top: 8px;
+}
+
+.hl-red    { color: var(--accent); }
+.hl-green  { color: var(--accent3); }
+.hl-yellow { color: var(--accent2); }
+.hl-blue   { color: var(--blue); }
+
+/* ── BIG EMOJI ── */
+.big-emoji { font-size: 64px; margin-bottom: 14px; text-align:center; display:block; }
+
+/* ── STAT BOXES ── */
+.stat-row { display:flex; gap:14px; margin-top:18px; }
+.stat-box {
+  flex:1; background:var(--card); border:1px solid var(--border);
+  border-radius:14px; padding:14px 10px; text-align:center;
+}
+.stat-num {
+  font-family:'Black Han Sans',sans-serif;
+  font-size:28px; color:var(--accent); line-height:1;
+}
+.stat-num.g { color:var(--accent3); }
+.stat-num.b { color:var(--blue); }
+.stat-num.y { color:var(--accent2); }
+.stat-label { font-size:11px; color:var(--muted); margin-top:5px; }
+
+/* ── MEME BOX ── */
+.meme-box {
+  background: rgba(255,75,110,0.08);
+  border: 2px solid rgba(255,75,110,0.35);
+  border-radius: 16px;
+  padding: 16px 22px;
+  margin: 12px 0;
+  max-width: 680px;
+  width: 100%;
+  text-align: center;
+}
+.meme-label {
+  font-family:'JetBrains Mono',monospace;
+  font-size:10px; font-weight:700;
+  letter-spacing:2px; text-transform:uppercase;
+  color:var(--accent); margin-bottom:8px;
+}
+.meme-text {
+  font-family:'Black Han Sans',sans-serif;
+  font-size:18px; line-height:1.4;
+  color: var(--text);
+}
+
+/* ── GRID CARDS ── */
+.g2 { display:grid; grid-template-columns:1fr 1fr; gap:12px; width:100%; max-width:700px; }
+.g3 { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; width:100%; max-width:740px; }
+.g4 { display:grid; grid-template-columns:repeat(4,1fr); gap:9px; width:100%; max-width:740px; }
+
+.kcard {
+  background:var(--card); border:1px solid var(--border);
+  border-radius:14px; padding:14px 12px; text-align:center;
+  transition:border-color 0.25s;
+}
+.kcard:hover { border-color:var(--accent); }
+.kcard-icon { font-size:28px; margin-bottom:8px; }
+.kcard-title { font-size:13px; font-weight:700; color:var(--text); margin-bottom:4px; }
+.kcard-desc  { font-size:11.5px; color:var(--muted2); line-height:1.55; }
+
+.kcard.red    { border-color:rgba(255,75,110,0.3); }
+.kcard.green  { border-color:rgba(0,229,160,0.3); }
+.kcard.blue   { border-color:rgba(75,158,255,0.3); }
+.kcard.yellow { border-color:rgba(255,215,0,0.3); }
+
+/* ── EQUATION / CODE BOX ── */
+.eq-box {
+  background: #080B14;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 16px 22px;
+  width: 100%; max-width: 680px;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 13.5px;
+  line-height: 2;
+  color: #a8b8d8;
+  margin: 10px 0;
+}
+.eq-box .kw  { color:#A78BFA; font-weight:700; }
+.eq-box .fn  { color:#38BDF8; }
+.eq-box .str { color:var(--accent3); }
+.eq-box .cm  { color:#334966; font-style:italic; }
+.eq-box .num { color:var(--accent2); }
+.eq-box .hi  { color:var(--accent); font-weight:700; }
+.eq-hdr {
+  background:#0C1020; border-bottom:1px solid var(--border);
+  padding:8px 22px; margin:-16px -22px 12px;
+  border-radius:14px 14px 0 0;
+  display:flex; align-items:center; gap:8px;
+}
+.eq-hdr-dots { display:flex; gap:5px; }
+.ehd { width:10px; height:10px; border-radius:50%; }
+.ehd.r{background:#FF5F57;} .ehd.y{background:#FFBD2E;} .ehd.g{background:#27C840;}
+.eq-lang { font-size:11px; color:var(--blue); font-weight:700; margin-left:6px; }
+
+/* ── TIMELINE ── */
+.timeline { width:100%; max-width:680px; }
+.tl-item { display:flex; gap:14px; margin-bottom:14px; align-items:flex-start; }
+.tl-step {
+  min-width:36px; height:36px; border-radius:10px;
+  background:var(--accent); display:flex; align-items:center; justify-content:center;
+  font-family:'Black Han Sans',sans-serif; font-size:14px; color:white;
+  flex-shrink:0;
+}
+.tl-step.g { background:var(--accent3); color:#0A0D16; }
+.tl-step.b { background:var(--blue); }
+.tl-step.y { background:var(--accent2); color:#0A0D16; }
+.tl-content { }
+.tl-title { font-size:14px; font-weight:700; color:var(--text); margin-bottom:3px; }
+.tl-desc  { font-size:12px; color:var(--muted2); line-height:1.55; }
+
+/* ── PROGRESS BAR VISUAL ── */
+.learn-bars { width:100%; max-width:660px; }
+.lbar-item { margin-bottom:12px; }
+.lbar-label { display:flex; justify-content:space-between; font-size:12px; margin-bottom:5px; }
+.lbar-name  { color:var(--text); font-weight:600; }
+.lbar-val   { color:var(--muted2); font-family:'JetBrains Mono',monospace; }
+.lbar-track { background:var(--border); border-radius:4px; height:8px; overflow:hidden; }
+.lbar-fill  { height:100%; border-radius:4px; }
+
+/* ── COMPARE TABLE ── */
+table.ctable {
+  width:100%; max-width:660px;
+  border-collapse:separate; border-spacing:0;
+  font-size:12.5px; border-radius:14px; overflow:hidden;
+  border:1px solid var(--border);
+}
+table.ctable th {
+  background:rgba(255,75,110,0.2); color:var(--accent);
+  padding:9px 14px; text-align:left;
+  font-family:'JetBrains Mono',monospace; font-size:11px; font-weight:700;
+  border-bottom:1px solid var(--border);
+}
+table.ctable td {
+  border-bottom:1px solid rgba(30,45,69,0.6);
+  padding:9px 14px; color:var(--muted2);
+  background:var(--card);
+}
+table.ctable tr:nth-child(even) td { background:#10151F; }
+table.ctable tr:last-child td { border-bottom:none; }
+
+/* ── BADGE CHIPS ── */
+.chip-row { display:flex; gap:7px; flex-wrap:wrap; justify-content:center; margin-top:12px; }
+.chip {
+  font-family:'JetBrains Mono',monospace; font-size:11.5px; font-weight:700;
+  padding:4px 13px; border-radius:7px;
+}
+.chip.r { background:rgba(255,75,110,0.15); color:var(--accent);  border:1px solid rgba(255,75,110,0.3); }
+.chip.g { background:rgba(0,229,160,0.12);  color:var(--accent3); border:1px solid rgba(0,229,160,0.3); }
+.chip.b { background:rgba(75,158,255,0.12); color:var(--blue);    border:1px solid rgba(75,158,255,0.3); }
+.chip.y { background:rgba(255,215,0,0.12);  color:var(--accent2); border:1px solid rgba(255,215,0,0.3); }
+
+/* ── CTA BOX ── */
+.cta-box {
+  background:linear-gradient(135deg,rgba(255,75,110,0.15) 0%,rgba(75,158,255,0.1) 100%);
+  border:1.5px solid rgba(255,75,110,0.35);
+  border-radius:18px;
+  padding:20px 28px;
+  width:100%; max-width:640px;
+  text-align:center;
+  margin-top:14px;
+}
+.cta-title { font-family:'Black Han Sans',sans-serif; font-size:20px; margin-bottom:8px; }
+.cta-desc  { font-size:13px; color:var(--muted2); line-height:1.65; }
+.cta-tags  { display:flex; gap:7px; justify-content:center; flex-wrap:wrap; margin-top:12px; }
+.cta-tag {
+  font-size:12px; font-weight:700;
+  background:rgba(255,255,255,0.07);
+  border:1px solid rgba(255,255,255,0.15);
+  color:var(--muted2); padding:4px 12px; border-radius:20px;
+}
+
+/* ── CHECK LIST ── */
+.check-list { width:100%; max-width:640px; }
+.ci {
+  display:flex; align-items:center; gap:12px;
+  padding:9px 0; border-bottom:1px solid var(--border);
+  font-size:13.5px; color:var(--muted2);
+}
+.ci:last-child { border-bottom:none; }
+.chk {
+  width:24px; height:24px; border-radius:7px;
+  background:rgba(0,229,160,0.15); border:1.5px solid var(--accent3);
+  color:var(--accent3); font-size:13px; font-weight:700;
+  display:flex; align-items:center; justify-content:center; flex-shrink:0;
+}
+
+/* ── CONTROLS ── */
+.controls {
+  background:#080B14;
+  border-top:1px solid var(--border);
+  padding:10px 18px 12px;
+  flex-shrink:0;
+}
+.prog-track {
+  background:var(--border); border-radius:10px; height:5px;
+  cursor:pointer; margin-bottom:11px; position:relative;
+}
+.prog-fill {
+  height:100%; border-radius:10px;
+  background:linear-gradient(90deg,var(--accent),#FF8A80);
+  position:relative; transition:width 0.8s linear;
+}
+.prog-fill::after {
+  content:''; position:absolute;
+  right:-7px; top:50%; transform:translateY(-50%);
+  width:14px; height:14px; border-radius:50%;
+  background:white; border:2.5px solid var(--accent);
+  box-shadow:0 0 10px rgba(255,75,110,0.5);
+}
+.ctrl-row { display:flex; align-items:center; gap:9px; }
+.btn {
+  border-radius:9px; font-family:'Noto Sans KR',sans-serif;
+  font-size:12.5px; cursor:pointer;
+  display:flex; align-items:center; gap:5px;
+  padding:6px 13px; transition:all 0.2s;
+  border:1px solid var(--border); background:var(--card);
+  color:var(--muted2); font-weight:600;
+}
+.btn:hover { border-color:var(--accent); color:var(--accent); background:rgba(255,75,110,0.08); }
+.btn.primary {
+  background:var(--accent); border-color:var(--accent);
+  color:white; font-weight:700; padding:6px 20px;
+  box-shadow:0 4px 16px rgba(255,75,110,0.4);
+}
+.btn.primary:hover { background:#e03a5c; box-shadow:0 6px 20px rgba(255,75,110,0.5); transform:translateY(-1px); }
+.btn.mute { padding:6px 11px; }
+.time-disp {
+  font-family:'JetBrains Mono',monospace; font-size:12px;
+  color:var(--muted); margin-left:auto;
+  background:var(--card); border:1px solid var(--border);
+  padding:4px 10px; border-radius:7px;
+}
+.ch-dots { display:flex; gap:5px; margin-left:6px; }
+.ch-dot {
+  height:7px; background:var(--border); cursor:pointer;
+  border-radius:4px; transition:all 0.2s; width:7px;
+}
+.ch-dot.active { background:var(--accent); width:18px; box-shadow:0 0 6px rgba(255,75,110,0.5); }
+.ch-dot:hover  { background:var(--muted); }
+.slide-ct {
+  font-family:'JetBrains Mono',monospace; font-size:10px;
+  color:var(--muted); background:var(--card);
+  border:1px solid var(--border); padding:3px 8px; border-radius:5px;
+}
+</style>
+</head>
+<body>
+<div class="player">
+  <div class="topbar">
+    <div class="wdot r"></div><div class="wdot y"></div><div class="wdot g"></div>
+    <div class="topbar-title">🤏 5회차 · 물건을 집어 옮겨라 — 로봇팔로 간단 픽 앤 플레이스</div>
+    <div class="topbar-ep">EP.05</div>
+    <div class="topbar-badge">5 MIN</div>
+  </div>
+  <div class="voice-bar">
+    <div class="wave-icon" id="waveIcon"><div class="wave-bar"></div><div class="wave-bar"></div><div class="wave-bar"></div><div class="wave-bar"></div><div class="wave-bar"></div></div>
+    <span class="v-label" id="vLabel">🎙 대기</span>
+    <span class="v-text" id="vText">▶ 재생을 눌러 나레이션과 함께 시작하세요</span>
+    <div class="speed-wrap">
+      <span style="font-size:10px;color:var(--muted)">속도</span>
+      <button class="sp-btn" onclick="setRate(0.85)">0.85x</button>
+      <button class="sp-btn on" onclick="setRate(1.0)">1.0x</button>
+      <button class="sp-btn" onclick="setRate(1.2)">1.2x</button>
+    </div>
+  </div>
+  <div class="stage" id="stage">
+    <div class="slide active" data-dur="30">
+      <div class="slide-bg" style="background:radial-gradient(ellipse at 30% 50%,rgba(0,229,160,0.15) 0%,transparent 60%),radial-gradient(ellipse at 75% 30%,rgba(75,158,255,0.08) 0%,transparent 55%)"></div>
+      <span class="big-emoji">🤏</span>
+      <div class="ep-tag g">한국폴리텍대학 · 피지컬 AI 시리즈 EP.05</div>
+      <div class="slide-h1"><span class="hl-green">"물건을</span> 집어 옮겨라"</div>
+      <div class="slide-h1" style="font-size:clamp(16px,2.2vw,26px);color:var(--muted2);font-family:'Noto Sans KR',sans-serif;font-weight:700;margin-top:4px">로봇팔로 간단 픽 앤 플레이스</div>
+      <div class="meme-box" style="margin-top:16px;border-color:rgba(0,229,160,0.35);background:rgba(0,229,160,0.08)">
+        <div class="meme-label" style="color:var(--accent3)">🏭 오늘의 미션</div>
+        <div class="meme-text">목표 좌표만 알려주면<br>로봇팔이 <span class="hl-green">집어서 → 옮긴다!</span></div>
+      </div>
+    </div>
+
+    <div class="slide" data-dur="30">
+      <div class="slide-bg" style="background:radial-gradient(ellipse at 20% 60%,rgba(75,158,255,0.09) 0%,transparent 55%)"></div>
+      <div class="ep-tag b">Scene 01 · 픽 앤 플레이스란</div>
+      <div class="slide-h2">집어서(Pick) → 놓기(Place) 📦</div>
+      <div class="meme-box" style="border-color:rgba(75,158,255,0.35);background:rgba(75,158,255,0.07)">
+        <div class="meme-text" style="font-size:17px">공장 로봇 작업의 <span class="hl-blue">90%</span>가 바로 이것!</div>
+      </div>
+      <div class="g2" style="margin-top:12px">
+        <div class="kcard blue"><div class="kcard-icon">🏭</div><div class="kcard-title">컨베이어 → 상자</div><div class="kcard-desc">부품을 집어 담기</div></div>
+        <div class="kcard green"><div class="kcard-icon">📦</div><div class="kcard-title">창고 → 배송</div><div class="kcard-desc">물건을 꺼내 옮기기</div></div>
+      </div>
+    </div>
+
+    <div class="slide" data-dur="30">
+      <div class="slide-bg" style="background:radial-gradient(ellipse at 70% 40%,rgba(255,215,0,0.1) 0%,transparent 55%)"></div>
+      <div class="ep-tag y">Scene 02 · 역기구학</div>
+      <div class="slide-h2">좌표 → 관절 각도 <span class="hl-yellow">거꾸로</span> 계산 🔄</div>
+      <table class="ctable" style="margin-top:10px">
+        <tr><th>구분</th><th>순기구학 (4회차)</th><th>역기구학 (오늘)</th></tr>
+        <tr><td>입력</td><td>관절 각도</td><td>목표 좌표 (x,y,z)</td></tr>
+        <tr><td>출력</td><td>팔 끝 위치</td><td>필요한 관절 각도</td></tr>
+      </table>
+      <div class="slide-sub">이름은 무섭지만 걱정 NO! <span class="hl-yellow">calculateInverseKinematics()</span> 함수가 대신 계산해 줍니다.</div>
+    </div>
+
+    <div class="slide" data-dur="30">
+      <div class="slide-bg" style="background:radial-gradient(ellipse at 50% 30%,rgba(0,229,160,0.1) 0%,transparent 55%)"></div>
+      <div class="ep-tag g">Scene 03 · 그리퍼 이동</div>
+      <div class="slide-h2">좌표 <span class="hl-green">3개</span>만 바꾸면 끝 ✨</div>
+      <div class="eq-box">
+        <div class="eq-hdr"><div class="eq-hdr-dots"><div class="ehd r"></div><div class="ehd y"></div><div class="ehd g"></div></div><span class="eq-lang">Python — 그리퍼를 목표로 이동</span></div>
+        target = [<span class="num">0.5</span>, <span class="num">0.0</span>, <span class="hi">0.7</span>]  <span class="cm"># x, y, z</span><br>
+        angles = p.<span class="fn">calculateInverseKinematics</span>(arm, ee, target)<br>
+        <span class="kw">for</span> i, a <span class="kw">in</span> <span class="fn">enumerate</span>(angles):<br>
+        &nbsp;&nbsp;p.<span class="fn">setJointMotorControl2</span>(arm, i, p.POSITION_CONTROL, a)
+      </div>
+      <div class="slide-sub">관절 각도를 직접 계산할 필요 없이, <span class="hl-green">팔 끝을 공간 어디로든</span> 보낼 수 있습니다!</div>
+    </div>
+
+    <div class="slide" data-dur="30">
+      <div class="slide-bg" style="background:radial-gradient(ellipse at 30% 40%,rgba(255,75,110,0.09) 0%,transparent 55%)"></div>
+      <div class="ep-tag">Scene 04 · 집기 동작</div>
+      <div class="slide-h2"><span class="hl-red">집기</span> — 3단계 🤖</div>
+      <div class="timeline" style="margin-top:6px">
+        <div class="tl-item"><div class="tl-step">1</div><div class="tl-content"><div class="tl-title">물체 위로 이동</div><div class="tl-desc">그리퍼를 큐브 바로 위에 위치</div></div></div>
+        <div class="tl-item"><div class="tl-step b">2</div><div class="tl-content"><div class="tl-title">내려가서 잡기</div><div class="tl-desc">아래로 내려가 그리퍼를 닫는다</div></div></div>
+        <div class="tl-item"><div class="tl-step g">3</div><div class="tl-content"><div class="tl-title">들어 올리기</div><div class="tl-desc">물체를 든 채 위로!</div></div></div>
+      </div>
+      <div class="slide-sub">인형뽑기 기계를 코드로 조종하는 느낌이에요 🎰</div>
+    </div>
+
+    <div class="slide" data-dur="28">
+      <div class="slide-bg" style="background:radial-gradient(ellipse at 70% 50%,rgba(75,158,255,0.1) 0%,transparent 55%)"></div>
+      <div class="ep-tag b">Scene 05 · 놓기 동작</div>
+      <div class="slide-h2"><span class="hl-blue">옮겨서 → 톡!</span> 📥</div>
+      <div class="g3" style="margin-top:8px">
+        <div class="kcard blue"><div class="kcard-icon">🚚</div><div class="kcard-title">이동</div><div class="kcard-desc">물체를 든 채 목적지로</div></div>
+        <div class="kcard green"><div class="kcard-icon">✋</div><div class="kcard-title">그리퍼 열기</div><div class="kcard-desc">물체가 톡 떨어진다</div></div>
+        <div class="kcard yellow"><div class="kcard-icon">🔁</div><div class="kcard-title">사이클 완성</div><div class="kcard-desc">집기 + 놓기 = 1 사이클</div></div>
+      </div>
+    </div>
+
+    <div class="slide" data-dur="28">
+      <div class="slide-bg" style="background:radial-gradient(ellipse at 50% 30%,rgba(0,229,160,0.1) 0%,transparent 55%)"></div>
+      <div class="ep-tag g">Scene 06 · 함수로 묶기</div>
+      <div class="slide-h2">두 좌표만 넣으면 <span class="hl-green">자동 실행</span> 🧩</div>
+      <div class="eq-box">
+        <div class="eq-hdr"><div class="eq-hdr-dots"><div class="ehd r"></div><div class="ehd y"></div><div class="ehd g"></div></div><span class="eq-lang">Python — pick_and_place()</span></div>
+        <span class="kw">def</span> <span class="fn">pick_and_place</span>(<span class="hi">pick</span>, <span class="hi">place</span>):<br>
+        &nbsp;&nbsp;<span class="fn">move_to</span>(pick); <span class="fn">grip</span>()      <span class="cm"># 집기</span><br>
+        &nbsp;&nbsp;<span class="fn">move_to</span>(place); <span class="fn">release</span>()  <span class="cm"># 놓기</span><br>
+        <span class="cm"># 호출: pick_and_place([0.5,0,0.65], [0,0.5,0.65])</span>
+      </div>
+      <div class="slide-sub">함수로 묶으면 물건 여러 개 옮기기도 <span class="hl-green">몇 줄이면</span> 끝!</div>
+    </div>
+
+    <div class="slide" data-dur="26">
+      <div class="slide-bg" style="background:radial-gradient(ellipse at 30% 50%,rgba(255,215,0,0.08) 0%,transparent 55%)"></div>
+      <div class="ep-tag y">Scene 07 · 실습 팁</div>
+      <div class="slide-h2">미끄러질 땐 <span class="hl-yellow">이렇게</span> 🔧</div>
+      <div class="g2" style="margin-top:8px">
+        <div class="kcard yellow"><div class="kcard-icon">🪵</div><div class="kcard-title">마찰 높이기</div><div class="kcard-desc">3회차에서 배운 마찰 값 조정</div></div>
+        <div class="kcard blue"><div class="kcard-icon">📏</div><div class="kcard-title">집는 높이 조정</div><div class="kcard-desc">그리퍼 내려가는 깊이 미세 조절</div></div>
+      </div>
+      <div class="slide-sub">값을 조금씩 다듬으며 <span class="hl-yellow">안정적인 동작</span>을 찾아가는 것도 실습의 재미!</div>
+    </div>
+
+    <div class="slide" data-dur="26">
+      <div class="slide-bg" style="background:radial-gradient(ellipse at 50% 30%,rgba(0,229,160,0.1) 0%,transparent 55%)"></div>
+      <div class="ep-tag g">Scene 08 · 정리</div>
+      <div class="slide-h2">준비된 <span class="hl-green">도구를 조립</span>하는 힘 🧱</div>
+      <div class="meme-box" style="border-color:rgba(0,229,160,0.35);background:rgba(0,229,160,0.07)">
+        <div class="meme-text" style="font-size:16px">복잡한 알고리즘 없이 <span class="hl-green">함수를 순서대로 호출</span>했을 뿐인데<br>로봇이 물건을 집어 옮겼다! 🎉</div>
+      </div>
+      <div class="slide-sub">준비된 도구를 조립하듯 쓰는 것만으로 실용적인 로봇 동작 완성 — 이게 오픈소스의 힘!</div>
+    </div>
+
+    <div class="slide" data-dur="24">
+      <div class="slide-bg" style="background:radial-gradient(ellipse at 50% 50%,rgba(255,75,110,0.13) 0%,transparent 55%),radial-gradient(ellipse at 20% 20%,rgba(0,229,160,0.07) 0%,transparent 45%)"></div>
+      <span class="big-emoji">👁️</span>
+      <div class="slide-h2">다음 시간에는</div>
+      <div class="cta-box">
+        <div class="cta-title">EP.06 "로봇 눈 달아주기"</div>
+        <div class="cta-desc">지금까진 물체 위치를 우리가 알려줬지만...<br>이제 로봇이 <span class="hl-red">스스로 물체를 찾는다!</span> 📷</div>
+      </div>
+      <div style="font-size:14px;color:var(--muted2);margin-top:14px">오늘도 수고 많으셨습니다 🙌</div>
+    </div>
+  </div>
+  <div class="controls">
+    <div class="prog-track" id="progTrack"><div class="prog-fill" id="progFill" style="width:0%"></div></div>
+    <div class="ctrl-row">
+      <button class="btn primary" id="playBtn" onclick="togglePlay()">▶ 재생</button>
+      <button class="btn" onclick="prevSlide()">◀</button>
+      <button class="btn" onclick="nextSlide()">▶</button>
+      <button class="btn mute" id="muteBtn" onclick="toggleMute()">🔊</button>
+      <div class="ch-dots" id="chDots"></div>
+      <div class="time-disp" id="timDisp">00:00 / 05:00</div>
+      <div class="slide-ct" id="slideCt">01 / 10</div>
+    </div>
+  </div>
+</div>
+
+<script>
+const narrations = ["한국폴리텍대학 학생 여러분, 안녕하세요! 피지컬 AI 강의 5회차, ‘물건을 집어 옮겨라’ 시간입니다. 지난 시간엔 관절을 하나씩 움직여 로봇팔의 자세를 만들었죠. 오늘은 한 단계 더 나아가서, 목표 좌표만 알려주면 로봇팔이 그곳으로 가서 물건을 집어 다른 곳에 옮기는, 픽 앤 플레이스를 완성해 보겠습니다.","픽 앤 플레이스, 말 그대로 집어서 놓기입니다. 공장 로봇이 하는 일의 90퍼센트가 바로 이거예요. 컨베이어에서 부품을 집어 상자에 담고, 창고에서 물건을 꺼내 다른 곳에 놓고. 오늘 우리가 만들 동작이 실제 산업 현장의 핵심 기술과 똑같다는 뜻입니다.","지난 시간엔 관절 각도를 우리가 정했죠. 그런데 팔 끝을 좌표 0.5, 0, 0.7로 보내줘라고 하려면, 그 위치를 만드는 관절 각도들을 거꾸로 계산해야 합니다. 이걸 역기구학이라고 부릅니다. 이름은 무섭지만 걱정 마세요. 파이불렛이 캘큘레이트인버스키네매틱스라는 함수로 이 계산을 대신 해 줍니다. 우리는 목표 좌표만 넘기면 됩니다.","코드를 볼까요? 먼저 목표 좌표를 정하고, 역기구학 함수에 넘기면 필요한 관절 각도가 나옵니다. 그 각도를 로봇팔에 전달하면, 팔 끝의 손, 즉 그리퍼가 목표 좌표로 스르륵 이동합니다. 좌표 세 개, 엑스 와이 제트만 바꾸면 팔 끝을 공간의 어디로든 보낼 수 있는 거죠. 관절 각도를 직접 계산할 필요가 전혀 없습니다.","이제 물건을 집어 봅시다. 집는 동작은 세 단계입니다. 첫째, 물체 바로 위로 그리퍼를 이동시킵니다. 둘째, 아래로 내려가 물체를 감싼 뒤 그리퍼를 닫습니다. 셋째, 물체를 든 채 위로 들어 올립니다. 이 세 단계를 순서대로 실행하면, 로봇팔이 테이블 위의 큐브를 정확히 집어 올립니다. 마치 집게 인형뽑기 기계를 코드로 조종하는 느낌이에요.","집었으면 이제 옮겨서 놓아야겠죠. 물체를 든 상태로 목표 지점, 예를 들어 옆에 놓인 상자 위로 팔을 이동시킵니다. 그리고 그리퍼를 열면, 물체가 톡 하고 상자 안으로 떨어집니다. 집기와 놓기, 이 두 동작을 이어 붙이면 하나의 완전한 픽 앤 플레이스 사이클이 완성됩니다.","같은 동작을 매번 길게 쓰긴 번거롭겠죠? 그래서 집고 놓는 과정을 하나의 함수로 묶어 둡니다. 픽앤플레이스라는 함수에 어디서 집어서, 어디에 놓을지 두 좌표만 넣어 호출하면, 안에서 앞서 배운 모든 단계가 자동으로 실행됩니다. 이렇게 함수로 묶어 두면, 물건 여러 개를 옮기는 것도 몇 줄이면 됩니다.","직접 해 보면, 가끔 물체가 그리퍼에서 미끄러지거나, 팔이 물체를 살짝 건드려 넘어뜨리기도 합니다. 이럴 땐 3회차에서 배운 마찰 값을 조금 높이거나, 집는 높이를 미세하게 조정해 보세요. 이렇게 값을 조금씩 다듬으며 안정적인 동작을 찾아가는 것도 로봇 실습의 중요한 재미입니다.","여기서 중요한 점. 우리는 복잡한 알고리즘을 직접 짠 게 아니라, 제공된 함수를 순서대로 호출했을 뿐입니다. 그런데도 로봇팔이 물건을 집어 옮기는, 꽤 그럴듯한 작업을 해냈죠. 이렇게 준비된 도구를 조립하듯 쓰는 것만으로도 실용적인 로봇 동작을 만들 수 있다는 게 오픈소스의 힘입니다.","오늘은 목표 좌표로 그리퍼를 보내고, 물건을 집어 옮기는 픽 앤 플레이스를 완성했습니다. 그런데 지금까지는 물체의 위치를 우리가 미리 알고 있었죠. 다음 6회차에서는 드디어 로봇에게 눈을 달아 줍니다. 카메라로 물체가 어디 있는지 스스로 찾아내는 방법을 배워 보겠습니다. 그럼 다음 시간에 만나요!"];
+const slides   = document.querySelectorAll('.slide');
+const durations= Array.from(slides).map(s=>+s.dataset.dur);
+const TOTAL    = durations.reduce((a,b)=>a+b,0);
+let cur=0, playing=false, muted=false, elapsed=0, slideElapsed=0, ticker=null, speechRate=1.0, ttsOK=false;
+function fmt(s){ return String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0'); }
+function initTTS(){ if(!('speechSynthesis' in window)){ document.getElementById('vLabel').textContent='❌ 미지원'; return; } ttsOK=true; speechSynthesis.getVoices(); if(speechSynthesis.onvoiceschanged!==undefined) speechSynthesis.onvoiceschanged=()=>speechSynthesis.getVoices(); }
+function koVoice(){ const vs=speechSynthesis.getVoices(); return vs.find(v=>v.lang==='ko-KR')||vs.find(v=>v.lang.startsWith('ko'))||vs[0]||null; }
+function speak(txt){ if(!ttsOK||muted) return; speechSynthesis.cancel(); const u=new SpeechSynthesisUtterance(txt); const v=koVoice(); if(v) u.voice=v; u.lang='ko-KR'; u.rate=speechRate; u.pitch=1.05; u.volume=1; u.onstart=()=>{ document.getElementById('waveIcon').classList.add('speaking'); document.getElementById('vLabel').textContent='🎙 나레이션'; }; u.onend=u.onerror=()=>{ document.getElementById('waveIcon').classList.remove('speaking'); document.getElementById('vLabel').textContent='✅ 완료'; }; speechSynthesis.speak(u); }
+function stopSpeech(){ if(ttsOK) speechSynthesis.cancel(); document.getElementById('waveIcon').classList.remove('speaking'); document.getElementById('vLabel').textContent='⏸ 정지'; }
+function setRate(r){ speechRate=r; document.querySelectorAll('.sp-btn').forEach(b=>b.classList.toggle('on',parseFloat(b.textContent)===r)); if(ttsOK&&playing) speak(narrations[cur]); }
+function toggleMute(){ muted=!muted; document.getElementById('muteBtn').textContent=muted?'🔇':'🔊'; if(muted) stopSpeech(); else if(playing) speak(narrations[cur]); }
+const dotsEl=document.getElementById('chDots');
+slides.forEach((_,i)=>{ const d=document.createElement('div'); d.className='ch-dot'+(i===0?' active':''); d.onclick=()=>goTo(i); dotsEl.appendChild(d); });
+function goTo(idx){ slides[cur].classList.remove('active'); slides[cur].classList.add('exit'); setTimeout(()=>slides[cur].classList.remove('exit'),400); cur=idx; slides[cur].classList.add('active'); document.querySelectorAll('.ch-dot').forEach((d,i)=>d.classList.toggle('active',i===cur)); document.getElementById('vText').textContent=narrations[cur]; document.getElementById('slideCt').textContent=String(cur+1).padStart(2,'0')+' / '+String(slides.length).padStart(2,'0'); elapsed=durations.slice(0,cur).reduce((a,b)=>a+b,0); slideElapsed=0; updateProg(); if(playing) speak(narrations[cur]); }
+function nextSlide(){ if(cur<slides.length-1) goTo(cur+1); }
+function prevSlide(){ if(cur>0) goTo(cur-1); }
+function updateProg(){ document.getElementById('progFill').style.width=(elapsed/TOTAL*100)+'%'; document.getElementById('timDisp').textContent=fmt(Math.min(elapsed,TOTAL))+' / '+fmt(TOTAL); }
+function tick(){ elapsed++; slideElapsed++; updateProg(); if(elapsed>=TOTAL){ stopPlay(); return; } if(slideElapsed>=durations[cur]){ if(cur<slides.length-1) nextSlide(); else stopPlay(); } }
+function togglePlay(){ playing?stopPlay():startPlay(); }
+function startPlay(){ playing=true; document.getElementById('playBtn').textContent='⏸ 일시정지'; document.getElementById('vText').textContent=narrations[cur]; speak(narrations[cur]); ticker=setInterval(tick,1000); }
+function stopPlay(){ playing=false; document.getElementById('playBtn').textContent='▶ 재생'; stopSpeech(); clearInterval(ticker); }
+document.getElementById('progTrack').addEventListener('click',function(e){ const pct=e.offsetX/this.offsetWidth; const tgt=Math.floor(pct*TOTAL); elapsed=tgt; let acc=0; for(let i=0;i<durations.length;i++){ if(acc+durations[i]>tgt){ slideElapsed=tgt-acc; if(i!==cur) goTo(i); break; } acc+=durations[i]; } updateProg(); });
+initTTS(); updateProg(); document.getElementById('vText').textContent=narrations[0];
+</script>
+</body>
+</html>

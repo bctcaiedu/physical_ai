@@ -1,0 +1,624 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>로봇 팔아, 움직여! — 관절 하나씩 제어하기</title>
+<link href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=Noto+Sans+KR:wght@300;400;500;700;900&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg:       #0A0D16;
+  --surface:  #0F1420;
+  --card:     #141B2D;
+  --border:   #1E2D45;
+  --accent:   #FF4B6E;
+  --accent2:  #FFD700;
+  --accent3:  #00E5A0;
+  --blue:     #4B9EFF;
+  --text:     #F0F4FF;
+  --muted:    #64748B;
+  --muted2:   #8FA3C0;
+}
+
+* { margin:0; padding:0; box-sizing:border-box; }
+
+body {
+  font-family: 'Noto Sans KR', sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 100vh;
+  overflow: hidden;
+  padding: 10px;
+}
+
+/* ── PLAYER SHELL ── */
+.player {
+  width: min(1000px, 100vw);
+  height: min(600px, 96vh);
+  background: var(--surface);
+  border-radius: 18px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-shadow:
+    0 0 0 1px rgba(255,75,110,0.15),
+    0 32px 80px rgba(0,0,0,0.6),
+    0 0 60px rgba(255,75,110,0.06);
+}
+
+/* ── TOP BAR ── */
+.topbar {
+  background: #080B14;
+  padding: 10px 18px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+  border-bottom: 1px solid var(--border);
+}
+.wdot { width:12px; height:12px; border-radius:50%; }
+.wdot.r{background:#FF5F57;} .wdot.y{background:#FFBD2E;} .wdot.g{background:#27C840;}
+.topbar-title {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 12px;
+  color: var(--muted2);
+  flex: 1;
+  text-align: center;
+  letter-spacing: 0.3px;
+}
+.topbar-badge {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10px;
+  color: var(--accent);
+  border: 1px solid rgba(255,75,110,0.4);
+  background: rgba(255,75,110,0.1);
+  padding: 2px 10px;
+  border-radius: 20px;
+}
+.topbar-ep {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10px;
+  color: var(--muted);
+  border: 1px solid var(--border);
+  padding: 2px 10px;
+  border-radius: 20px;
+}
+
+/* ── VOICE BAR ── */
+.voice-bar {
+  background: #0C1020;
+  border-bottom: 1px solid var(--border);
+  padding: 6px 18px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+  min-height: 36px;
+}
+.wave-icon { display:flex; align-items:center; gap:2px; height:18px; }
+.wave-bar  { width:3px; border-radius:2px; background:var(--accent); height:4px; }
+.speaking .wave-bar:nth-child(1){ animation:wav 0.7s ease-in-out infinite 0.0s; }
+.speaking .wave-bar:nth-child(2){ animation:wav 0.7s ease-in-out infinite 0.1s; }
+.speaking .wave-bar:nth-child(3){ animation:wav 0.7s ease-in-out infinite 0.2s; }
+.speaking .wave-bar:nth-child(4){ animation:wav 0.7s ease-in-out infinite 0.12s;}
+.speaking .wave-bar:nth-child(5){ animation:wav 0.7s ease-in-out infinite 0.05s;}
+@keyframes wav { 0%,100%{height:3px} 50%{height:16px} }
+.v-label { font-size:11px; font-weight:600; color:var(--accent); min-width:56px; font-family:'JetBrains Mono',monospace; }
+.v-text  { font-size:12px; color:var(--muted2); flex:1; overflow:hidden; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; line-height:1.5; }
+.speed-wrap { display:flex; gap:5px; flex-shrink:0; }
+.sp-btn {
+  background:transparent; border:1px solid var(--border);
+  color:var(--muted); font-size:10px; font-family:'JetBrains Mono',monospace;
+  padding:2px 7px; border-radius:5px; cursor:pointer; transition:all 0.2s;
+}
+.sp-btn:hover,.sp-btn.on { background:var(--accent); border-color:var(--accent); color:white; }
+
+/* ── STAGE ── */
+.stage {
+  flex: 1;
+  position: relative;
+  overflow: hidden;
+}
+
+.slide {
+  position: absolute; inset: 0;
+  display: flex; flex-direction: column;
+  align-items: center; justify-content: center;
+  padding: 28px 48px;
+  opacity: 0;
+  transform: translateX(50px);
+  transition: opacity 0.4s ease, transform 0.4s ease;
+  pointer-events: none;
+}
+.slide.active { opacity:1; transform:translateX(0); pointer-events:all; }
+.slide.exit   { opacity:0; transform:translateX(-50px); }
+
+/* backgrounds per slide */
+.slide-bg {
+  position: absolute; inset: 0;
+  pointer-events: none;
+  z-index: 0;
+}
+.slide > * { position: relative; z-index: 1; }
+
+/* ── TEXT ELEMENTS ── */
+.ep-tag {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 2.5px;
+  text-transform: uppercase;
+  color: var(--accent);
+  background: rgba(255,75,110,0.12);
+  border: 1px solid rgba(255,75,110,0.3);
+  padding: 4px 14px;
+  border-radius: 20px;
+  margin-bottom: 14px;
+}
+.ep-tag.g { color:var(--accent3); background:rgba(0,229,160,0.1); border-color:rgba(0,229,160,0.3); }
+.ep-tag.b { color:var(--blue); background:rgba(75,158,255,0.1); border-color:rgba(75,158,255,0.3); }
+.ep-tag.y { color:var(--accent2); background:rgba(255,215,0,0.1); border-color:rgba(255,215,0,0.3); }
+
+.slide-h1 {
+  font-family: 'Black Han Sans', sans-serif;
+  font-size: clamp(26px,4vw,48px);
+  line-height: 1.1;
+  text-align: center;
+  letter-spacing: -0.5px;
+  margin-bottom: 10px;
+}
+.slide-h2 {
+  font-family: 'Black Han Sans', sans-serif;
+  font-size: clamp(20px,3vw,34px);
+  line-height: 1.15;
+  text-align: center;
+  color: var(--text);
+  margin-bottom: 16px;
+}
+.slide-sub {
+  font-size: 14px;
+  color: var(--muted2);
+  text-align: center;
+  line-height: 1.75;
+  max-width: 620px;
+  margin-top: 8px;
+}
+
+.hl-red    { color: var(--accent); }
+.hl-green  { color: var(--accent3); }
+.hl-yellow { color: var(--accent2); }
+.hl-blue   { color: var(--blue); }
+
+/* ── BIG EMOJI ── */
+.big-emoji { font-size: 64px; margin-bottom: 14px; text-align:center; display:block; }
+
+/* ── STAT BOXES ── */
+.stat-row { display:flex; gap:14px; margin-top:18px; }
+.stat-box {
+  flex:1; background:var(--card); border:1px solid var(--border);
+  border-radius:14px; padding:14px 10px; text-align:center;
+}
+.stat-num {
+  font-family:'Black Han Sans',sans-serif;
+  font-size:28px; color:var(--accent); line-height:1;
+}
+.stat-num.g { color:var(--accent3); }
+.stat-num.b { color:var(--blue); }
+.stat-num.y { color:var(--accent2); }
+.stat-label { font-size:11px; color:var(--muted); margin-top:5px; }
+
+/* ── MEME BOX ── */
+.meme-box {
+  background: rgba(255,75,110,0.08);
+  border: 2px solid rgba(255,75,110,0.35);
+  border-radius: 16px;
+  padding: 16px 22px;
+  margin: 12px 0;
+  max-width: 680px;
+  width: 100%;
+  text-align: center;
+}
+.meme-label {
+  font-family:'JetBrains Mono',monospace;
+  font-size:10px; font-weight:700;
+  letter-spacing:2px; text-transform:uppercase;
+  color:var(--accent); margin-bottom:8px;
+}
+.meme-text {
+  font-family:'Black Han Sans',sans-serif;
+  font-size:18px; line-height:1.4;
+  color: var(--text);
+}
+
+/* ── GRID CARDS ── */
+.g2 { display:grid; grid-template-columns:1fr 1fr; gap:12px; width:100%; max-width:700px; }
+.g3 { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; width:100%; max-width:740px; }
+.g4 { display:grid; grid-template-columns:repeat(4,1fr); gap:9px; width:100%; max-width:740px; }
+
+.kcard {
+  background:var(--card); border:1px solid var(--border);
+  border-radius:14px; padding:14px 12px; text-align:center;
+  transition:border-color 0.25s;
+}
+.kcard:hover { border-color:var(--accent); }
+.kcard-icon { font-size:28px; margin-bottom:8px; }
+.kcard-title { font-size:13px; font-weight:700; color:var(--text); margin-bottom:4px; }
+.kcard-desc  { font-size:11.5px; color:var(--muted2); line-height:1.55; }
+
+.kcard.red    { border-color:rgba(255,75,110,0.3); }
+.kcard.green  { border-color:rgba(0,229,160,0.3); }
+.kcard.blue   { border-color:rgba(75,158,255,0.3); }
+.kcard.yellow { border-color:rgba(255,215,0,0.3); }
+
+/* ── EQUATION / CODE BOX ── */
+.eq-box {
+  background: #080B14;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 16px 22px;
+  width: 100%; max-width: 680px;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 13.5px;
+  line-height: 2;
+  color: #a8b8d8;
+  margin: 10px 0;
+}
+.eq-box .kw  { color:#A78BFA; font-weight:700; }
+.eq-box .fn  { color:#38BDF8; }
+.eq-box .str { color:var(--accent3); }
+.eq-box .cm  { color:#334966; font-style:italic; }
+.eq-box .num { color:var(--accent2); }
+.eq-box .hi  { color:var(--accent); font-weight:700; }
+.eq-hdr {
+  background:#0C1020; border-bottom:1px solid var(--border);
+  padding:8px 22px; margin:-16px -22px 12px;
+  border-radius:14px 14px 0 0;
+  display:flex; align-items:center; gap:8px;
+}
+.eq-hdr-dots { display:flex; gap:5px; }
+.ehd { width:10px; height:10px; border-radius:50%; }
+.ehd.r{background:#FF5F57;} .ehd.y{background:#FFBD2E;} .ehd.g{background:#27C840;}
+.eq-lang { font-size:11px; color:var(--blue); font-weight:700; margin-left:6px; }
+
+/* ── TIMELINE ── */
+.timeline { width:100%; max-width:680px; }
+.tl-item { display:flex; gap:14px; margin-bottom:14px; align-items:flex-start; }
+.tl-step {
+  min-width:36px; height:36px; border-radius:10px;
+  background:var(--accent); display:flex; align-items:center; justify-content:center;
+  font-family:'Black Han Sans',sans-serif; font-size:14px; color:white;
+  flex-shrink:0;
+}
+.tl-step.g { background:var(--accent3); color:#0A0D16; }
+.tl-step.b { background:var(--blue); }
+.tl-step.y { background:var(--accent2); color:#0A0D16; }
+.tl-content { }
+.tl-title { font-size:14px; font-weight:700; color:var(--text); margin-bottom:3px; }
+.tl-desc  { font-size:12px; color:var(--muted2); line-height:1.55; }
+
+/* ── PROGRESS BAR VISUAL ── */
+.learn-bars { width:100%; max-width:660px; }
+.lbar-item { margin-bottom:12px; }
+.lbar-label { display:flex; justify-content:space-between; font-size:12px; margin-bottom:5px; }
+.lbar-name  { color:var(--text); font-weight:600; }
+.lbar-val   { color:var(--muted2); font-family:'JetBrains Mono',monospace; }
+.lbar-track { background:var(--border); border-radius:4px; height:8px; overflow:hidden; }
+.lbar-fill  { height:100%; border-radius:4px; }
+
+/* ── COMPARE TABLE ── */
+table.ctable {
+  width:100%; max-width:660px;
+  border-collapse:separate; border-spacing:0;
+  font-size:12.5px; border-radius:14px; overflow:hidden;
+  border:1px solid var(--border);
+}
+table.ctable th {
+  background:rgba(255,75,110,0.2); color:var(--accent);
+  padding:9px 14px; text-align:left;
+  font-family:'JetBrains Mono',monospace; font-size:11px; font-weight:700;
+  border-bottom:1px solid var(--border);
+}
+table.ctable td {
+  border-bottom:1px solid rgba(30,45,69,0.6);
+  padding:9px 14px; color:var(--muted2);
+  background:var(--card);
+}
+table.ctable tr:nth-child(even) td { background:#10151F; }
+table.ctable tr:last-child td { border-bottom:none; }
+
+/* ── BADGE CHIPS ── */
+.chip-row { display:flex; gap:7px; flex-wrap:wrap; justify-content:center; margin-top:12px; }
+.chip {
+  font-family:'JetBrains Mono',monospace; font-size:11.5px; font-weight:700;
+  padding:4px 13px; border-radius:7px;
+}
+.chip.r { background:rgba(255,75,110,0.15); color:var(--accent);  border:1px solid rgba(255,75,110,0.3); }
+.chip.g { background:rgba(0,229,160,0.12);  color:var(--accent3); border:1px solid rgba(0,229,160,0.3); }
+.chip.b { background:rgba(75,158,255,0.12); color:var(--blue);    border:1px solid rgba(75,158,255,0.3); }
+.chip.y { background:rgba(255,215,0,0.12);  color:var(--accent2); border:1px solid rgba(255,215,0,0.3); }
+
+/* ── CTA BOX ── */
+.cta-box {
+  background:linear-gradient(135deg,rgba(255,75,110,0.15) 0%,rgba(75,158,255,0.1) 100%);
+  border:1.5px solid rgba(255,75,110,0.35);
+  border-radius:18px;
+  padding:20px 28px;
+  width:100%; max-width:640px;
+  text-align:center;
+  margin-top:14px;
+}
+.cta-title { font-family:'Black Han Sans',sans-serif; font-size:20px; margin-bottom:8px; }
+.cta-desc  { font-size:13px; color:var(--muted2); line-height:1.65; }
+.cta-tags  { display:flex; gap:7px; justify-content:center; flex-wrap:wrap; margin-top:12px; }
+.cta-tag {
+  font-size:12px; font-weight:700;
+  background:rgba(255,255,255,0.07);
+  border:1px solid rgba(255,255,255,0.15);
+  color:var(--muted2); padding:4px 12px; border-radius:20px;
+}
+
+/* ── CHECK LIST ── */
+.check-list { width:100%; max-width:640px; }
+.ci {
+  display:flex; align-items:center; gap:12px;
+  padding:9px 0; border-bottom:1px solid var(--border);
+  font-size:13.5px; color:var(--muted2);
+}
+.ci:last-child { border-bottom:none; }
+.chk {
+  width:24px; height:24px; border-radius:7px;
+  background:rgba(0,229,160,0.15); border:1.5px solid var(--accent3);
+  color:var(--accent3); font-size:13px; font-weight:700;
+  display:flex; align-items:center; justify-content:center; flex-shrink:0;
+}
+
+/* ── CONTROLS ── */
+.controls {
+  background:#080B14;
+  border-top:1px solid var(--border);
+  padding:10px 18px 12px;
+  flex-shrink:0;
+}
+.prog-track {
+  background:var(--border); border-radius:10px; height:5px;
+  cursor:pointer; margin-bottom:11px; position:relative;
+}
+.prog-fill {
+  height:100%; border-radius:10px;
+  background:linear-gradient(90deg,var(--accent),#FF8A80);
+  position:relative; transition:width 0.8s linear;
+}
+.prog-fill::after {
+  content:''; position:absolute;
+  right:-7px; top:50%; transform:translateY(-50%);
+  width:14px; height:14px; border-radius:50%;
+  background:white; border:2.5px solid var(--accent);
+  box-shadow:0 0 10px rgba(255,75,110,0.5);
+}
+.ctrl-row { display:flex; align-items:center; gap:9px; }
+.btn {
+  border-radius:9px; font-family:'Noto Sans KR',sans-serif;
+  font-size:12.5px; cursor:pointer;
+  display:flex; align-items:center; gap:5px;
+  padding:6px 13px; transition:all 0.2s;
+  border:1px solid var(--border); background:var(--card);
+  color:var(--muted2); font-weight:600;
+}
+.btn:hover { border-color:var(--accent); color:var(--accent); background:rgba(255,75,110,0.08); }
+.btn.primary {
+  background:var(--accent); border-color:var(--accent);
+  color:white; font-weight:700; padding:6px 20px;
+  box-shadow:0 4px 16px rgba(255,75,110,0.4);
+}
+.btn.primary:hover { background:#e03a5c; box-shadow:0 6px 20px rgba(255,75,110,0.5); transform:translateY(-1px); }
+.btn.mute { padding:6px 11px; }
+.time-disp {
+  font-family:'JetBrains Mono',monospace; font-size:12px;
+  color:var(--muted); margin-left:auto;
+  background:var(--card); border:1px solid var(--border);
+  padding:4px 10px; border-radius:7px;
+}
+.ch-dots { display:flex; gap:5px; margin-left:6px; }
+.ch-dot {
+  height:7px; background:var(--border); cursor:pointer;
+  border-radius:4px; transition:all 0.2s; width:7px;
+}
+.ch-dot.active { background:var(--accent); width:18px; box-shadow:0 0 6px rgba(255,75,110,0.5); }
+.ch-dot:hover  { background:var(--muted); }
+.slide-ct {
+  font-family:'JetBrains Mono',monospace; font-size:10px;
+  color:var(--muted); background:var(--card);
+  border:1px solid var(--border); padding:3px 8px; border-radius:5px;
+}
+</style>
+</head>
+<body>
+<div class="player">
+  <div class="topbar">
+    <div class="wdot r"></div><div class="wdot y"></div><div class="wdot g"></div>
+    <div class="topbar-title">🦾 4회차 · 로봇 팔아, 움직여! — 관절 하나씩 제어하기</div>
+    <div class="topbar-ep">EP.04</div>
+    <div class="topbar-badge">5 MIN</div>
+  </div>
+  <div class="voice-bar">
+    <div class="wave-icon" id="waveIcon"><div class="wave-bar"></div><div class="wave-bar"></div><div class="wave-bar"></div><div class="wave-bar"></div><div class="wave-bar"></div></div>
+    <span class="v-label" id="vLabel">🎙 대기</span>
+    <span class="v-text" id="vText">▶ 재생을 눌러 나레이션과 함께 시작하세요</span>
+    <div class="speed-wrap">
+      <span style="font-size:10px;color:var(--muted)">속도</span>
+      <button class="sp-btn" onclick="setRate(0.85)">0.85x</button>
+      <button class="sp-btn on" onclick="setRate(1.0)">1.0x</button>
+      <button class="sp-btn" onclick="setRate(1.2)">1.2x</button>
+    </div>
+  </div>
+  <div class="stage" id="stage">
+    <div class="slide active" data-dur="30">
+      <div class="slide-bg" style="background:radial-gradient(ellipse at 30% 50%,rgba(255,215,0,0.15) 0%,transparent 60%),radial-gradient(ellipse at 75% 30%,rgba(255,75,110,0.08) 0%,transparent 55%)"></div>
+      <span class="big-emoji">🦾</span>
+      <div class="ep-tag y">한국폴리텍대학 · 피지컬 AI 시리즈 EP.04</div>
+      <div class="slide-h1"><span class="hl-yellow">"로봇 팔아,</span> 움직여!"</div>
+      <div class="slide-h1" style="font-size:clamp(16px,2.2vw,26px);color:var(--muted2);font-family:'Noto Sans KR',sans-serif;font-weight:700;margin-top:4px">관절 하나씩 제어하기</div>
+      <div class="meme-box" style="margin-top:16px;border-color:rgba(255,215,0,0.35);background:rgba(255,215,0,0.08)">
+        <div class="meme-label" style="color:var(--accent2)">🎮 오늘의 미션</div>
+        <div class="meme-text">슬라이더와 각도 입력으로<br>로봇팔을 <span class="hl-yellow">내 마음대로</span> 움직이기!</div>
+      </div>
+    </div>
+
+    <div class="slide" data-dur="28">
+      <div class="slide-bg" style="background:radial-gradient(ellipse at 20% 60%,rgba(75,158,255,0.09) 0%,transparent 55%)"></div>
+      <div class="ep-tag b">Scene 01 · 관절 이해</div>
+      <div class="slide-h2">로봇팔도 <span class="hl-blue">관절</span>로 움직인다 💪</div>
+      <div class="g3" style="margin-top:8px">
+        <div class="kcard blue"><div class="kcard-icon">🦴</div><div class="kcard-title">어깨</div><div class="kcard-desc">팔 전체를 회전</div></div>
+        <div class="kcard green"><div class="kcard-icon">💪</div><div class="kcard-title">팔꿈치</div><div class="kcard-desc">팔을 굽히고 펴기</div></div>
+        <div class="kcard yellow"><div class="kcard-icon">🤚</div><div class="kcard-title">손목</div><div class="kcard-desc">방향 미세 조정</div></div>
+      </div>
+      <div class="slide-sub">각 관절을 조금씩 돌리면 → 팔 끝이 원하는 위치로! 오늘 할 일은 <span class="hl-blue">관절 각도 조절</span>입니다.</div>
+    </div>
+
+    <div class="slide" data-dur="30">
+      <div class="slide-bg" style="background:radial-gradient(ellipse at 70% 40%,rgba(255,215,0,0.1) 0%,transparent 55%)"></div>
+      <div class="ep-tag y">Scene 02 · 슬라이더 제어</div>
+      <div class="slide-h2">마우스로 <span class="hl-yellow">드래그</span>하며 움직이기 🕹️</div>
+      <span class="big-emoji">🎚️</span>
+      <div class="meme-box" style="border-color:rgba(255,215,0,0.35);background:rgba(255,215,0,0.07)">
+        <div class="meme-text" style="font-size:16px">관절마다 슬라이더를 만들면<br>드래그하는 대로 로봇팔이 <span class="hl-yellow">실시간</span>으로 움직인다!</div>
+      </div>
+      <div class="slide-sub">마치 인형의 팔을 만지듯, 로봇팔을 직접 조종하는 감을 익혀 보세요.</div>
+    </div>
+
+    <div class="slide" data-dur="30">
+      <div class="slide-bg" style="background:radial-gradient(ellipse at 50% 30%,rgba(0,229,160,0.1) 0%,transparent 55%)"></div>
+      <div class="ep-tag g">Scene 03 · 코드 살펴보기</div>
+      <div class="slide-h2">핵심은 <span class="hl-green">두 함수</span>뿐! 🧩</div>
+      <div class="eq-box">
+        <div class="eq-hdr"><div class="eq-hdr-dots"><div class="ehd r"></div><div class="ehd y"></div><div class="ehd g"></div></div><span class="eq-lang">Python — 슬라이더 제어</span></div>
+        <span class="cm"># ① 슬라이더 만들기</span><br>
+        s = p.<span class="fn">addUserDebugParameter</span>(<span class="str">"joint1"</span>, <span class="hi">-3.14</span>, <span class="hi">3.14</span>, <span class="num">0</span>)<br>
+        <span class="cm"># ② 값을 읽어 관절에 전달</span><br>
+        val = p.<span class="fn">readUserDebugParameter</span>(s)<br>
+        p.<span class="fn">setJointMotorControl2</span>(arm, <span class="num">0</span>, p.POSITION_CONTROL, val)
+      </div>
+      <div class="slide-sub">나머지는 템플릿에 준비돼 있어요. <span class="hl-green">관절 개수만큼 슬라이더를 늘리기만</span> 하면 됩니다!</div>
+    </div>
+
+    <div class="slide" data-dur="30">
+      <div class="slide-bg" style="background:radial-gradient(ellipse at 30% 40%,rgba(255,75,110,0.09) 0%,transparent 55%)"></div>
+      <div class="ep-tag">Scene 04 · 목표 각도 입력</div>
+      <div class="slide-h2">숫자로 <span class="hl-red">정밀하게</span> 포즈 만들기 🎯</div>
+      <div class="eq-box">
+        <div class="eq-hdr"><div class="eq-hdr-dots"><div class="ehd r"></div><div class="ehd y"></div><div class="ehd g"></div></div><span class="eq-lang">Python — 목표 각도 지정</span></div>
+        <span class="cm"># 원하는 자세의 관절 각도(도) 리스트</span><br>
+        target = [<span class="num">30</span>, <span class="num">45</span>, <span class="num">-20</span>, <span class="num">0</span>]<br>
+        <span class="kw">for</span> i, deg <span class="kw">in</span> <span class="fn">enumerate</span>(target):<br>
+        &nbsp;&nbsp;p.<span class="fn">setJointMotorControl2</span>(arm, i, p.POSITION_CONTROL, <span class="fn">radians</span>(deg))
+      </div>
+      <div class="slide-sub">슬라이더가 '손으로 더듬기'라면, 각도 입력은 <span class="hl-red">설계도대로 정확히</span> 맞추기!</div>
+    </div>
+
+    <div class="slide" data-dur="28">
+      <div class="slide-bg" style="background:radial-gradient(ellipse at 70% 50%,rgba(75,158,255,0.1) 0%,transparent 55%)"></div>
+      <div class="ep-tag b">Scene 05 · 작은 팁</div>
+      <div class="slide-h2">도(°) vs <span class="hl-blue">라디안</span> 📐</div>
+      <div class="g2" style="margin-top:8px">
+        <div class="kcard"><div class="kcard-icon">🧑</div><div class="kcard-title">사람은 '도'로 생각</div><div class="kcard-desc">30도, 90도처럼 익숙한 단위</div></div>
+        <div class="kcard blue"><div class="kcard-icon">🤖</div><div class="kcard-title">로봇은 '라디안'</div><div class="kcard-desc">내부적으로 쓰는 각도 단위</div></div>
+      </div>
+      <div class="meme-box" style="margin-top:12px">
+        <div class="meme-text" style="font-size:15px"><span class="hl-blue">np.deg2rad(각도)</span> 함수가 자동 변환! 여러분은 '도'로만 생각하세요 😎</div>
+      </div>
+    </div>
+
+    <div class="slide" data-dur="30">
+      <div class="slide-bg" style="background:radial-gradient(ellipse at 50% 30%,rgba(0,229,160,0.1) 0%,transparent 55%)"></div>
+      <div class="ep-tag g">Scene 06 · 관절 조합</div>
+      <div class="slide-h2">여러 관절을 <span class="hl-green">동시에</span> 조합하면? 🎼</div>
+      <div class="timeline" style="margin-top:6px">
+        <div class="tl-item"><div class="tl-step g">1</div><div class="tl-content"><div class="tl-title">어깨를 살짝 든다</div><div class="tl-desc">팔 전체 방향 결정</div></div></div>
+        <div class="tl-item"><div class="tl-step b">2</div><div class="tl-content"><div class="tl-title">팔꿈치를 굽힌다</div><div class="tl-desc">팔 끝의 거리 조절</div></div></div>
+        <div class="tl-item"><div class="tl-step y">3</div><div class="tl-content"><div class="tl-title">손목을 비튼다</div><div class="tl-desc">→ 팔 끝이 특정 지점을 정확히 가리킴</div></div></div>
+      </div>
+    </div>
+
+    <div class="slide" data-dur="28">
+      <div class="slide-bg" style="background:radial-gradient(ellipse at 30% 50%,rgba(255,215,0,0.08) 0%,transparent 55%)"></div>
+      <div class="ep-tag y">Scene 07 · 관찰 포인트</div>
+      <div class="slide-h2">로봇팔의 <span class="hl-yellow">작업 공간</span> 🗺️</div>
+      <div class="g2" style="margin-top:8px">
+        <div class="kcard green"><div class="kcard-icon">🔀</div><div class="kcard-title">여러 답이 가능</div><div class="kcard-desc">같은 위치를 만드는 각도 조합이 여럿</div></div>
+        <div class="kcard red"><div class="kcard-icon">🚫</div><div class="kcard-title">닿지 않는 곳도</div><div class="kcard-desc">아무리 애써도 팔이 못 미치는 영역</div></div>
+      </div>
+      <div class="slide-sub">오늘은 <span class="hl-yellow">'관절마다 움직일 수 있는 범위가 있구나'</span> 정도만 느껴도 충분합니다!</div>
+    </div>
+
+    <div class="slide" data-dur="26">
+      <div class="slide-bg" style="background:radial-gradient(ellipse at 50% 30%,rgba(0,229,160,0.1) 0%,transparent 55%)"></div>
+      <div class="ep-tag g">Scene 08 · 정리</div>
+      <div class="slide-h2">오늘 배운 것 ✅</div>
+      <div class="check-list" style="margin-top:6px">
+        <div class="ci"><div class="chk">✓</div>슬라이더로 관절을 실시간 드래그 제어</div>
+        <div class="ci"><div class="chk">✓</div>목표 각도 값을 입력해 정확한 포즈 만들기</div>
+        <div class="ci"><div class="chk">✓</div>여러 관절 조합 = 팔 끝의 최종 위치</div>
+      </div>
+      <div class="meme-box" style="margin-top:12px">
+        <div class="meme-text" style="font-size:15px">그런데... 물건을 집으려면 <span class="hl-green">'저 좌표로 가!'</span>가 더 편하지 않을까? 🤔</div>
+      </div>
+    </div>
+
+    <div class="slide" data-dur="24">
+      <div class="slide-bg" style="background:radial-gradient(ellipse at 50% 50%,rgba(0,229,160,0.13) 0%,transparent 55%),radial-gradient(ellipse at 20% 20%,rgba(255,215,0,0.07) 0%,transparent 45%)"></div>
+      <span class="big-emoji">👋</span>
+      <div class="slide-h2">다음 시간에는</div>
+      <div class="cta-box" style="border-color:rgba(0,229,160,0.35);background:linear-gradient(135deg,rgba(0,229,160,0.15) 0%,rgba(255,215,0,0.1) 100%)">
+        <div class="cta-title">EP.05 "물건을 집어 옮겨라"</div>
+        <div class="cta-desc">목표 좌표만 알려주면 로봇팔이 알아서!<br>드디어 <span class="hl-green">픽 앤 플레이스</span> 완성 🤏</div>
+      </div>
+      <div style="font-size:14px;color:var(--muted2);margin-top:14px">오늘도 수고 많으셨습니다 🙌</div>
+    </div>
+  </div>
+  <div class="controls">
+    <div class="prog-track" id="progTrack"><div class="prog-fill" id="progFill" style="width:0%"></div></div>
+    <div class="ctrl-row">
+      <button class="btn primary" id="playBtn" onclick="togglePlay()">▶ 재생</button>
+      <button class="btn" onclick="prevSlide()">◀</button>
+      <button class="btn" onclick="nextSlide()">▶</button>
+      <button class="btn mute" id="muteBtn" onclick="toggleMute()">🔊</button>
+      <div class="ch-dots" id="chDots"></div>
+      <div class="time-disp" id="timDisp">00:00 / 05:00</div>
+      <div class="slide-ct" id="slideCt">01 / 10</div>
+    </div>
+  </div>
+</div>
+
+<script>
+const narrations = ["한국폴리텍대학 학생 여러분, 안녕하세요! 피지컬 AI 강의 4회차, ‘로봇 팔아, 움직여!’ 시간입니다. 지난 시간에 가상 무대 위에 로봇팔을 세워 두었죠? 오늘은 드디어 그 로봇팔을 직접 움직여 봅니다. 관절을 하나씩 조종해서 원하는 자세를 만들어 볼 텐데, 어려운 수학은 전혀 필요 없습니다. 슬라이더를 움직이고 숫자만 바꾸면 되니까요!","먼저 로봇팔이 어떻게 생겼는지 볼까요? 우리 팔에 어깨, 팔꿈치, 손목 관절이 있듯, 로봇팔도 여러 개의 관절로 이루어져 있습니다. 각 관절은 정해진 축을 중심으로 회전하죠. 이 관절들을 하나씩 조금씩 돌리면, 팔 끝이 원하는 위치로 이동합니다. 오늘 우리가 할 일은 바로 이 관절 각도를 조절하는 겁니다.","가장 직관적인 방법부터 시작하죠. 파이불렛에는 화면에 슬라이더를 띄우는 기능이 있습니다. 관절마다 슬라이더를 하나씩 만들어 두면, 마우스로 슬라이더를 좌우로 드래그하는 대로 로봇팔이 실시간으로 움직입니다. 첫 번째 관절을 돌리면 팔 전체가 회전하고, 두 번째 관절을 돌리면 팔꿈치가 굽혀지죠. 마치 인형의 팔을 만지듯, 로봇팔을 직접 조종하는 감을 익힐 수 있습니다.","코드도 아주 간단합니다. 애드유저디버그파라미터 함수로 슬라이더를 만들고, 매 순간 슬라이더 값을 읽어 셋조인트모터컨트롤 함수로 관절에 전달하면 끝입니다. 핵심은 이 두 함수뿐이에요. 나머지는 제공된 템플릿에 이미 들어 있으니, 여러분은 관절 개수만큼 슬라이더를 늘리기만 하면 됩니다.","슬라이더로 감을 잡았다면, 이번엔 좀 더 정밀하게 가 봅시다. 원하는 자세의 관절 각도를 숫자로 직접 입력하는 방법입니다. 예를 들어 첫 번째 관절은 30도, 두 번째 관절은 45도, 이런 식으로 목표 각도를 리스트에 적어 주면, 로봇팔이 그 각도에 맞춰 스르륵 움직여 정해진 포즈를 만듭니다. 슬라이더가 손으로 더듬는 방식이라면, 각도 입력은 설계도대로 정확히 맞추는 방식이죠.","여기서 작은 팁 하나. 로봇 세계에서는 각도를 잴 때 ‘도’ 대신 ‘라디안’이라는 단위를 자주 씁니다. 조금 낯설죠? 걱정 마세요. 넘파이의 디그투래드 함수에 우리가 아는 각도를 넣으면 자동으로 변환해 줍니다. 그러니 여러분은 익숙한 도 단위로 생각하고, 변환은 함수에 맡기면 됩니다.","관절 하나를 움직이는 건 쉽습니다. 진짜 재미는 여러 관절을 동시에 조합할 때 시작되죠. 어깨를 살짝 들고, 팔꿈치를 굽히고, 손목을 비틀면, 팔 끝이 공간의 특정 지점을 정확히 가리킵니다. 여러 관절 각도의 조합이 곧 팔의 최종 자세를 결정하는 겁니다. 값을 조금씩 바꿔 가며, 팔 끝이 어떻게 움직이는지 눈으로 따라가 보세요.","직접 해 보면 흥미로운 걸 발견하게 됩니다. 같은 팔 끝 위치를 만드는 관절 각도 조합이 여러 개일 수도 있고, 어떤 위치는 팔이 아무리 애써도 닿지 않기도 합니다. 이게 바로 로봇팔의 ‘작업 공간’이라는 개념인데요, 오늘은 아, 관절마다 움직일 수 있는 범위가 있구나 정도만 느껴도 충분합니다.","오늘은 슬라이더와 각도 입력, 두 가지 방법으로 로봇팔의 관절을 직접 제어해 봤습니다. 이제 여러분은 로봇팔을 원하는 자세로 만들 수 있게 됐습니다. 그런데 실제로 물건을 집으려면, 팔 끝을 저기 저 좌표로 가라고 명령하는 게 더 편하겠죠?","다음 5회차에서는 바로 그걸 배웁니다. 관절 각도를 일일이 정하지 않고, 목표 좌표만 알려주면 로봇팔이 알아서 그 위치로 가서 물건을 집어 옮기는, 픽 앤 플레이스를 완성해 보겠습니다. 오늘도 수고 많으셨습니다. 그럼 다음 시간에 만나요!"];
+const slides   = document.querySelectorAll('.slide');
+const durations= Array.from(slides).map(s=>+s.dataset.dur);
+const TOTAL    = durations.reduce((a,b)=>a+b,0);
+let cur=0, playing=false, muted=false, elapsed=0, slideElapsed=0, ticker=null, speechRate=1.0, ttsOK=false;
+function fmt(s){ return String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0'); }
+function initTTS(){ if(!('speechSynthesis' in window)){ document.getElementById('vLabel').textContent='❌ 미지원'; return; } ttsOK=true; speechSynthesis.getVoices(); if(speechSynthesis.onvoiceschanged!==undefined) speechSynthesis.onvoiceschanged=()=>speechSynthesis.getVoices(); }
+function koVoice(){ const vs=speechSynthesis.getVoices(); return vs.find(v=>v.lang==='ko-KR')||vs.find(v=>v.lang.startsWith('ko'))||vs[0]||null; }
+function speak(txt){ if(!ttsOK||muted) return; speechSynthesis.cancel(); const u=new SpeechSynthesisUtterance(txt); const v=koVoice(); if(v) u.voice=v; u.lang='ko-KR'; u.rate=speechRate; u.pitch=1.05; u.volume=1; u.onstart=()=>{ document.getElementById('waveIcon').classList.add('speaking'); document.getElementById('vLabel').textContent='🎙 나레이션'; }; u.onend=u.onerror=()=>{ document.getElementById('waveIcon').classList.remove('speaking'); document.getElementById('vLabel').textContent='✅ 완료'; }; speechSynthesis.speak(u); }
+function stopSpeech(){ if(ttsOK) speechSynthesis.cancel(); document.getElementById('waveIcon').classList.remove('speaking'); document.getElementById('vLabel').textContent='⏸ 정지'; }
+function setRate(r){ speechRate=r; document.querySelectorAll('.sp-btn').forEach(b=>b.classList.toggle('on',parseFloat(b.textContent)===r)); if(ttsOK&&playing) speak(narrations[cur]); }
+function toggleMute(){ muted=!muted; document.getElementById('muteBtn').textContent=muted?'🔇':'🔊'; if(muted) stopSpeech(); else if(playing) speak(narrations[cur]); }
+const dotsEl=document.getElementById('chDots');
+slides.forEach((_,i)=>{ const d=document.createElement('div'); d.className='ch-dot'+(i===0?' active':''); d.onclick=()=>goTo(i); dotsEl.appendChild(d); });
+function goTo(idx){ slides[cur].classList.remove('active'); slides[cur].classList.add('exit'); setTimeout(()=>slides[cur].classList.remove('exit'),400); cur=idx; slides[cur].classList.add('active'); document.querySelectorAll('.ch-dot').forEach((d,i)=>d.classList.toggle('active',i===cur)); document.getElementById('vText').textContent=narrations[cur]; document.getElementById('slideCt').textContent=String(cur+1).padStart(2,'0')+' / '+String(slides.length).padStart(2,'0'); elapsed=durations.slice(0,cur).reduce((a,b)=>a+b,0); slideElapsed=0; updateProg(); if(playing) speak(narrations[cur]); }
+function nextSlide(){ if(cur<slides.length-1) goTo(cur+1); }
+function prevSlide(){ if(cur>0) goTo(cur-1); }
+function updateProg(){ document.getElementById('progFill').style.width=(elapsed/TOTAL*100)+'%'; document.getElementById('timDisp').textContent=fmt(Math.min(elapsed,TOTAL))+' / '+fmt(TOTAL); }
+function tick(){ elapsed++; slideElapsed++; updateProg(); if(elapsed>=TOTAL){ stopPlay(); return; } if(slideElapsed>=durations[cur]){ if(cur<slides.length-1) nextSlide(); else stopPlay(); } }
+function togglePlay(){ playing?stopPlay():startPlay(); }
+function startPlay(){ playing=true; document.getElementById('playBtn').textContent='⏸ 일시정지'; document.getElementById('vText').textContent=narrations[cur]; speak(narrations[cur]); ticker=setInterval(tick,1000); }
+function stopPlay(){ playing=false; document.getElementById('playBtn').textContent='▶ 재생'; stopSpeech(); clearInterval(ticker); }
+document.getElementById('progTrack').addEventListener('click',function(e){ const pct=e.offsetX/this.offsetWidth; const tgt=Math.floor(pct*TOTAL); elapsed=tgt; let acc=0; for(let i=0;i<durations.length;i++){ if(acc+durations[i]>tgt){ slideElapsed=tgt-acc; if(i!==cur) goTo(i); break; } acc+=durations[i]; } updateProg(); });
+initTTS(); updateProg(); document.getElementById('vText').textContent=narrations[0];
+</script>
+</body>
+</html>

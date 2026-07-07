@@ -1,0 +1,21 @@
+# =============================================================
+#  피지컬 AI 실습 컨테이너 (docker compose)
+#  GUI(PyBullet/OpenCV 창) 표시를 위해 WSLg의 X 서버를 공유합니다.
+#  실행:  docker compose run --rm physical-ai
+# =============================================================
+services:
+  physical-ai:
+    build: .
+    image: physical-ai:latest
+    container_name: physical_ai
+    # GUI 창을 호스트(WSLg)로 내보내기 위한 설정
+    environment:
+      - DISPLAY=${DISPLAY}          # WSLg가 자동 설정하는 디스플레이
+      - WAYLAND_DISPLAY=${WAYLAND_DISPLAY}
+      - XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR}
+    volumes:
+      - /tmp/.X11-unix:/tmp/.X11-unix   # X11 소켓 공유
+      - /mnt/wslg:/mnt/wslg             # WSLg 디스플레이 (Windows 11)
+      - ./:/workspace                   # 실습 폴더를 컨테이너와 공유
+    stdin_open: true   # -i
+    tty: true          # -t

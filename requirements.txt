@@ -1,0 +1,6 @@
+pybullet
+numpy
+opencv-python
+opencv-contrib-python
+ultralytics
+openai
